@@ -66,8 +66,10 @@ class MainActivity : Activity() {
             val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
             @Suppress("DEPRECATION")
             val device: UsbDevice? = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)
-            if (granted && device != null) engine.openDevice(device)
-            else Log.w(TAG, "USB permission denied")
+            if (granted && device != null) {
+                stopSiblingBackgroundApp()
+                engine.openDevice(device)
+            } else Log.w(TAG, "USB permission denied")
         }
     }
 
@@ -76,12 +78,8 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
 
-        // Release USB & BLE if the original STRIDE app was left sleeping in background.
-        stopSiblingBackgroundApp()
-
         walker = cfg.defaultWalker()
         applyBrightness()
-        applyStrap()
 
         web = WebView(this).apply {
             settings.javaScriptEnabled = true
@@ -111,15 +109,23 @@ class MainActivity : Activity() {
             registerReceiver(permissionReceiver, filter)
         }
 
-        engine.startDiscovery { device ->
-            val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_IMMUTABLE else 0
-            val pi = PendingIntent.getBroadcast(
-                this, 0, Intent(ACTION_USB_PERMISSION).setPackage(packageName), flags
-            )
-            runOnUiThread {
-                (getSystemService(Context.USB_SERVICE) as UsbManager).requestPermission(device, pi)
+        // Wait briefly until onResume completes so any previous foreground app
+        // (dev.stride.hud) has transitioned to background/cached state, then stop
+        // its background USB poll before acquiring the FitPro USB interface.
+        web.postDelayed({
+            if (isFinishing) return@postDelayed
+            stopSiblingBackgroundApp()
+            applyStrap()
+            engine.startDiscovery { device ->
+                val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_IMMUTABLE else 0
+                val pi = PendingIntent.getBroadcast(
+                    this, 0, Intent(ACTION_USB_PERMISSION).setPackage(packageName), flags
+                )
+                runOnUiThread {
+                    (getSystemService(Context.USB_SERVICE) as UsbManager).requestPermission(device, pi)
+                }
             }
-        }
+        }, 650L)
     }
 
     override fun onStop() {
