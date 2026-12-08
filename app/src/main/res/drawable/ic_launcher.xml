@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <!-- Deep navy rounded badge to distinguish STRIDE Next from dark-charcoal STRIDE -->
+    <path
+        android:pathData="M212,64 H812 A148,148 0 0 1 960,212 V812 A148,148 0 0 1 812,960 H212 A148,148 0 0 1 64,812 V212 A148,148 0 0 1 212,64 Z"
+        android:fillColor="#0A1533"
+        android:strokeColor="#39E0FF"
+        android:strokeWidth="28" />
+    <group
+        android:pivotX="512"
+        android:pivotY="512"
+        android:scaleX="0.72"
+        android:scaleY="0.72">
+        <path
+            android:pathData="M382,292 H642 A220,220 0 0 1 642,732 H382 A220,220 0 0 1 382,292 Z"
+            android:strokeColor="#39E0FF"
+            android:strokeWidth="56"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M600,292 m-54,0 a54,54 0 1,0 108,0 a54,54 0 1,0 -108,0 Z"
+            android:fillColor="#5DFF9B" />
+    </group>
+</vector>

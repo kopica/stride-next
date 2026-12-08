@@ -1,0 +1,907 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>STRIDE Next</title>
+<style>
+:root{
+  --bg-0:#050b1f;
+  --bg-1:#0a1533;
+  --ink:#eaf0ff;
+  --ink-dim:#7f92c4;
+  --ink-faint:#44548a;
+  --accent:#39e0ff;
+  --accent-warm:#ff9d3c;
+  --good:#5dff9b;
+  --alert:#ff5c7a;
+  --track-line:#1e3068;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{
+  width:1280px;height:800px;overflow:hidden;
+  background:var(--bg-0);
+  color:var(--ink);
+  font-family:"Helvetica Neue",Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;
+  user-select:none;
+  -webkit-tap-highlight-color:rgba(0,0,0,0);
+}
+*:focus{outline:none}
+button{-webkit-tap-highlight-color:rgba(0,0,0,0);outline:none}
+body::before{
+  content:"";position:absolute;top:0;right:0;bottom:0;left:0;
+  background:radial-gradient(ellipse 900px 520px at 50% 44%,
+    rgba(28,58,140,.55) 0%, rgba(10,21,51,.25) 45%, transparent 72%);
+  pointer-events:none;
+}
+
+.screen{position:absolute;top:0;right:0;bottom:0;left:0;display:none}
+.screen.on{display:block}
+
+/* ---- top bar ------------------------------------------------------------ */
+.topbar{
+  position:absolute;top:0;left:0;right:0;height:56px;
+  display:flex;align-items:center;justify-content:space-between;
+  padding:0 32px;color:var(--ink-dim);font-size:16px;letter-spacing:.04em;
+}
+.topbar-left{display:flex;align-items:baseline}
+.topbar-clock{
+  font-size:28px;font-weight:400;color:var(--ink);
+  font-variant-numeric:tabular-nums;
+}
+.topbar-start{margin-left:16px;font-size:16px;color:var(--ink-dim);font-variant-numeric:tabular-nums}
+.topbar-tag{
+  margin-left:14px;padding:3px 10px;border-radius:10px;
+  border:1px solid rgba(93,255,155,.45);color:var(--good);
+  font-size:11px;letter-spacing:.18em;text-transform:uppercase;
+}
+.topbar .state{
+  color:var(--accent);font-weight:600;text-transform:uppercase;
+  letter-spacing:.18em;font-size:15px;
+  border:2px solid currentColor;border-radius:16px;padding:5px 20px;
+}
+.topbar .state[data-mode="running"]{background:rgba(93,255,155,.12);color:var(--good)}
+.topbar .state[data-mode="ready"]{color:var(--ink-faint)}
+.topbar .state[data-mode="paused"]{color:var(--accent-warm)}
+
+/* ---- side gauges (z-index above centre stage so taps never miss) -------- */
+.side{position:absolute;top:172px;width:276px;text-align:center;z-index:20}
+.side.left{left:14px}
+.side.right{right:14px}
+.side-row{display:flex;align-items:center;justify-content:center}
+.side-readout{
+  flex:1;min-width:0;padding:12px 6px;border-radius:22px;
+  border:2px solid transparent;background:transparent;color:var(--ink);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+}
+button.side-readout{max-width:none;height:auto;margin:0;touch-action:manipulation}
+button.side-readout.tappable{
+  border-color:rgba(57,224,255,.18);background:rgba(10,21,51,.35);
+}
+button.side-readout.down{
+  transform:scale(.97);border-color:var(--accent);background:rgba(57,224,255,.18);
+}
+.side-step{display:flex;flex-direction:column;margin-left:10px;flex:none}
+.side.left .side-step{margin-left:0;margin-right:10px}
+.side-step button{
+  flex:none;width:58px;height:58px;max-width:none;margin:0;
+  border-radius:18px;font-size:28px;font-weight:300;line-height:1;
+}
+.side-step button+button{margin-top:12px}
+.side .label{
+  font-size:15px;letter-spacing:.22em;text-transform:uppercase;
+  color:var(--ink-dim);margin-bottom:4px;
+}
+/* Separate dedicated elements for numeric speed (82px) vs pace MM:SS (56px):
+   eliminates Chromium 51 zoomed text-node repaint glitches on font-size jumps. */
+.side .value-box{
+  height:96px;display:flex;align-items:center;justify-content:center;
+}
+.side .value-num{
+  font-size:80px;font-weight:200;line-height:1;
+  font-variant-numeric:tabular-nums;
+}
+.side .value-pace{
+  display:none;
+  font-size:54px;font-weight:200;line-height:1;
+  font-variant-numeric:tabular-nums;
+}
+.side .unit{font-size:18px;color:var(--accent);margin-top:4px;font-weight:500}
+.side.left .unit{color:var(--ink-dim);font-weight:400}
+.side .target{
+  margin-top:12px;font-size:15px;color:var(--ink-faint);
+  font-variant-numeric:tabular-nums;
+}
+.side .target b{color:var(--accent);font-weight:600}
+
+/* ---- centre: 400 m track & phase countdown ------------------------------ */
+.stage{position:absolute;left:274px;top:62px;width:732px;height:404px;z-index:5}
+.stage svg{width:732px;height:404px}
+.lap{
+  position:absolute;top:0;right:0;bottom:0;left:0;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;pointer-events:none;
+}
+.lap .n{
+  font-size:144px;font-weight:200;line-height:.9;
+  font-variant-numeric:tabular-nums;
+  text-shadow:0 0 44px rgba(57,224,255,.45);
+}
+.lap .cap{
+  font-size:15px;letter-spacing:.28em;text-transform:uppercase;
+  color:var(--ink-dim);margin-top:10px;
+}
+
+.phase{
+  position:absolute;left:274px;top:62px;width:732px;height:404px;z-index:6;
+  display:none;flex-direction:column;align-items:center;justify-content:center;
+}
+.phase.on{display:flex}
+.phase .pname{font-size:26px;letter-spacing:.34em;text-transform:uppercase;color:var(--accent)}
+.phase .pclock{
+  margin-top:22px;font-size:150px;font-weight:200;line-height:.9;
+  font-variant-numeric:tabular-nums;
+  text-shadow:0 0 44px rgba(57,224,255,.35);
+}
+.phase .pskip{flex:none;margin-top:22px;width:220px;height:56px;max-width:none}
+.phase .pnote{margin-top:18px;font-size:17px;color:var(--ink-dim)}
+.phase .pbar{
+  margin-top:28px;width:420px;height:4px;border-radius:2px;
+  background:var(--track-line);overflow:hidden;
+}
+.phase .pbar i{display:block;height:4px;width:0;background:var(--accent);border-radius:2px}
+.phase[data-kind="cooldown"] .pname{color:var(--accent-warm)}
+.phase[data-kind="cooldown"] .pbar i{background:var(--accent-warm)}
+
+/* ---- bottom telemetry strip & controls ---------------------------------- */
+.strip{
+  position:absolute;left:0;right:0;top:566px;height:92px;
+  display:flex;align-items:center;justify-content:center;
+}
+.metric{display:flex;flex-direction:column;align-items:center;min-width:150px;margin:0 37px}
+.metric .k{
+  font-size:13px;letter-spacing:.2em;text-transform:uppercase;
+  color:var(--ink-faint);margin-bottom:6px;
+}
+.metric .v{font-size:42px;font-weight:300;font-variant-numeric:tabular-nums}
+.metric .v small{font-size:17px;color:var(--ink-dim);margin-left:4px}
+
+.controls{
+  position:absolute;left:0;right:0;top:678px;height:88px;
+  display:flex;align-items:center;justify-content:flex-end;
+  padding:0 34px;
+}
+.ind-group{margin-right:auto;display:flex;align-items:center}
+.ind-item{
+  display:flex;align-items:center;margin-right:28px;
+  font-size:15px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-dim);
+}
+.ind-badge{
+  margin-left:12px;width:58px;height:58px;border-radius:50%;
+  border:2px solid var(--accent);color:var(--accent);
+  background:rgba(57,224,255,.1);
+  display:inline-flex;align-items:center;justify-content:center;
+  font-size:18px;font-weight:600;letter-spacing:0;
+  font-variant-numeric:tabular-nums;
+}
+.ind-badge.warm{
+  border-color:var(--accent-warm);color:var(--accent-warm);
+  background:rgba(255,157,60,.1);font-size:16px;
+}
+
+button{
+  flex:1;max-width:160px;height:76px;margin:0 8px;
+  touch-action:manipulation;
+  background:rgba(22,37,90,.55);
+  border:2px solid var(--track-line);
+  border-radius:30px;
+  color:var(--ink);font-size:16px;letter-spacing:.08em;
+  font-family:inherit;
+}
+button:active,button.down{transform:scale(.96);background:rgba(57,224,255,.28)}
+button.primary{border-color:var(--accent);color:var(--accent)}
+button.stop{border-color:var(--alert);color:var(--alert)}
+button.muted{opacity:.4}
+
+.fanmenu{
+  position:absolute;right:216px;bottom:118px;width:170px;
+  background:rgba(10,21,51,.97);border:2px solid var(--track-line);
+  border-radius:22px;padding:10px;display:none;z-index:30;
+  box-shadow:0 18px 50px rgba(0,0,0,.55);
+}
+.fanmenu.show{display:block}
+.fanmenu button{
+  display:block;width:100%;max-width:none;height:52px;margin:4px 0;
+  border-radius:16px;font-size:15px;
+}
+.fanmenu button.on{border-color:var(--accent);color:var(--accent)}
+
+/* ---- overlays ----------------------------------------------------------- */
+.overlay{
+  position:absolute;top:0;right:0;bottom:0;left:0;background:rgba(5,11,31,.98);
+  display:none;align-items:center;justify-content:center;flex-direction:column;
+  z-index:50;
+}
+.overlay.show{display:flex}
+.overlay h1{font-size:52px;font-weight:200;letter-spacing:.02em}
+.overlay p{margin-top:14px;color:var(--ink-dim);font-size:20px}
+.overlay .row{margin-top:42px;display:flex;justify-content:center}
+.overlay .row button{flex:none;width:270px;max-width:none;height:92px;font-size:19px;margin:0 16px}
+#confirm{padding-bottom:150px}
+.resume-dock{
+  position:absolute;left:0;right:0;bottom:26px;
+  display:flex;flex-direction:column;align-items:center;
+}
+.resume-note{
+  font-size:15px;letter-spacing:.12em;text-transform:uppercase;
+  color:var(--ink-dim);margin-bottom:14px;
+}
+.resume-picks{display:flex;flex-wrap:nowrap;justify-content:center;align-items:center}
+.resume-picks button{
+  flex:none;width:72px;height:72px;max-width:none;margin:0 7px;
+  border-radius:50%;font-size:22px;font-weight:400;padding:0;
+}
+.resume-picks button.on{
+  border-color:var(--accent);color:var(--accent);background:rgba(57,224,255,.16);
+}
+#dmk h1{color:var(--alert)}
+
+/* ---- welcome ------------------------------------------------------------ */
+.welcome{
+  position:absolute;top:0;right:0;bottom:0;left:0;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+}
+.welcome .hello{font-size:62px;font-weight:200;letter-spacing:.01em}
+.welcome .ask{margin-top:16px;font-size:24px;color:var(--ink-dim);font-weight:300}
+.picks{margin-top:58px;display:flex;justify-content:center}
+.pick{
+  flex:none;width:288px;height:224px;margin:0 16px;
+  background:rgba(22,37,90,.5);border:2px solid var(--track-line);
+  border-radius:38px;color:var(--ink);font-family:inherit;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  max-width:none;
+}
+.pick.who{width:212px;height:210px;margin:0 12px}
+.pick.who .initial{
+  width:84px;height:84px;border-radius:42px;
+  border:2px solid var(--accent);color:var(--accent);
+  font-size:38px;font-weight:200;line-height:82px;text-align:center;
+}
+.pick .glyph{font-size:64px;line-height:1}
+.pick .name{margin-top:18px;font-size:25px;letter-spacing:.18em;text-transform:uppercase}
+.pick.who .name{margin-top:16px;font-size:22px}
+.pick .hint{margin-top:8px;font-size:15px;color:var(--ink-faint)}
+.welcome .foot{position:absolute;bottom:48px;color:var(--ink-faint);font-size:15px}
+.step{display:none;text-align:center}
+.step.on{display:block}
+.corner-btn{
+  position:absolute;bottom:38px;width:168px;height:60px;max-width:none;margin:0;
+  font-size:14px;letter-spacing:.14em;color:var(--ink-dim);
+  border-color:rgba(30,48,104,.9);background:rgba(22,37,90,.35);
+}
+.corner-btn.left{left:36px}
+.corner-btn.right{right:36px}
+
+/* ---- summary ------------------------------------------------------------ */
+.summary{
+  position:absolute;top:0;right:0;bottom:0;left:0;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+}
+.summary .head{font-size:56px;font-weight:200}
+.summary .sub{margin-top:12px;font-size:20px;color:var(--ink-dim);letter-spacing:.14em;text-transform:uppercase}
+.cards{margin-top:52px;display:flex;justify-content:center}
+.card{
+  flex:none;width:178px;margin:0 8px;padding:26px 0;
+  background:rgba(22,37,90,.4);border:2px solid var(--track-line);border-radius:26px;
+  display:flex;flex-direction:column;align-items:center;
+}
+.card .k{font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:var(--ink-faint)}
+.card .v{margin-top:12px;font-size:40px;font-weight:300;font-variant-numeric:tabular-nums}
+.card .v small{font-size:15px;color:var(--ink-dim);margin-left:3px}
+.summary .done{margin-top:52px}
+.summary .done button{width:280px;max-width:none;height:88px;font-size:19px}
+
+#sleep{background:#000;z-index:80}
+#sleep .t{font-size:112px;font-weight:100;color:#1d2a4d;font-variant-numeric:tabular-nums}
+#sleep .w{margin-top:26px;font-size:17px;color:#16203c;letter-spacing:.3em;text-transform:uppercase}
+</style>
+</head>
+<body>
+
+<!-- ======================= WELCOME ==================================== -->
+<div class="screen on" id="screenWelcome">
+  <div class="topbar">
+    <div class="topbar-left">
+      <div class="topbar-clock" id="wClock">—</div>
+      <div class="topbar-tag">NEXT</div>
+    </div>
+    <div></div>
+    <div id="wDate">—</div>
+  </div>
+  <div class="welcome">
+    <div class="step on" id="step1">
+      <div class="hello" id="greeting" data-i18n="greet_hello">Bonjour</div>
+      <div class="ask" data-i18n="who_walking">Qui marche ?</div>
+      <div class="picks" id="people"></div>
+    </div>
+
+    <div class="step" id="step2">
+      <div class="hello" id="whoName" data-i18n="welcome">Bienvenue</div>
+      <div class="ask" data-i18n="ready_to_walk">Prêt à démarrer</div>
+      <div class="picks">
+        <button type="button" class="pick primary" id="pickStart">
+          <span class="glyph">🚶</span>
+          <span class="name" data-i18n="start_walk">Démarrer</span>
+          <span class="hint" data-i18n="start_walk_hint">décompte 3 s puis mise en route</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="foot" id="wFoot" data-i18n="safety_foot_default"></div>
+    <button type="button" id="btnQuit" class="corner-btn left" data-i18n="quit_btn">QUITTER</button>
+    <button type="button" id="btnBack" class="corner-btn left" style="display:none" data-i18n="back_btn">← RETOUR</button>
+    <button type="button" id="btnSettings" class="corner-btn right" data-i18n="settings_btn">PARAMÈTRES</button>
+  </div>
+</div>
+
+<!-- ======================= WORKOUT HUD ================================ -->
+<div class="screen" id="screenHud">
+  <div class="topbar">
+    <div class="topbar-left">
+      <div class="topbar-clock" id="clock">—</div>
+      <div class="topbar-start" id="startTime"></div>
+    </div>
+    <div class="state" id="mode" data-mode="ready">prêt</div>
+    <div id="date">—</div>
+  </div>
+
+  <!-- incline -->
+  <div class="side left">
+    <div class="side-row">
+      <div class="side-step">
+        <button type="button" id="btnSideInclineUp">+</button>
+        <button type="button" id="btnSideInclineDown">−</button>
+      </div>
+      <div class="side-readout">
+        <div class="label" data-i18n="incline">Inclinaison</div>
+        <div class="value-box"><div class="value-num" id="incline">0.0</div></div>
+        <div class="unit">%</div>
+        <div class="target"><span data-i18n="actual">actuelle</span> <b id="inclineActual">0.0</b>%</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- speed (button toggles km/h -> Allure min/km -> mph atomically) -->
+  <div class="side right">
+    <div class="side-row">
+      <button type="button" class="side-readout tappable" id="speedReadout">
+        <div class="label" id="speedLabel" data-i18n="speed">Vitesse</div>
+        <div class="value-box">
+          <div class="value-num" id="speedVal">0.0</div>
+          <div class="value-pace" id="speedPace">—</div>
+        </div>
+        <div class="unit" id="speedUnit">km/h</div>
+        <div class="target"><span data-i18n="avg_short">moy.</span> <b id="speedAvg">0.0</b></div>
+      </button>
+      <div class="side-step">
+        <button type="button" id="btnSideSpeedUp">+</button>
+        <button type="button" id="btnSideSpeedDown">−</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- countdown / warm-up / cool-down panel -->
+  <div class="phase" id="phase">
+    <div class="pname" id="phaseName" data-i18n="phase_warmup">Échauffement</div>
+    <div class="pclock" id="phaseClock">2:00</div>
+    <button type="button" class="primary pskip" id="btnPhaseSkip" data-i18n="btn_skip">PASSER</button>
+    <div class="pnote" id="phaseNote"></div>
+    <div class="pbar"><i id="phaseBar"></i></div>
+  </div>
+
+  <!-- 400 m oval track -->
+  <div class="stage" id="stage">
+    <svg viewBox="0 0 732 404" width="732" height="404">
+      <defs>
+        <linearGradient id="prog" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#5dff9b"/>
+          <stop offset="55%" stop-color="#39e0ff"/>
+          <stop offset="100%" stop-color="#ff9d3c"/>
+        </linearGradient>
+        <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur stdDeviation="7" result="b"/>
+          <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+      </defs>
+      <g id="lanes" fill="none" stroke="var(--track-line)" stroke-width="2"></g>
+      <path id="tail" fill="none" stroke="rgba(57,224,255,.22)" stroke-width="6"
+            stroke-linecap="round" pathLength="1000" stroke-dasharray="0 1000"/>
+      <path id="progress" fill="none" stroke="url(#prog)" stroke-width="7"
+            stroke-linecap="round" filter="url(#glow)" pathLength="1000" stroke-dasharray="0 1000"/>
+      <line id="startTick" stroke="var(--ink-dim)" stroke-width="2"/>
+      <circle id="dot" cx="0" cy="0" r="9" fill="#eaf0ff" filter="url(#glow)"/>
+    </svg>
+    <div class="lap">
+      <div class="n" id="lap">0</div>
+      <div class="cap" data-i18n="laps_cap">tours · 400 m</div>
+    </div>
+  </div>
+
+  <div class="strip">
+    <div class="metric"><div class="k" data-i18n="elapsed">Temps</div><div class="v" id="elapsed">0:00</div></div>
+    <div class="metric"><div class="k" data-i18n="distance">Distance</div><div class="v"><span id="distance">0</span><small>m</small></div></div>
+    <div class="metric"><div class="k" data-i18n="calories">Calories</div><div class="v"><span id="calories">0</span><small>kcal</small></div></div>
+    <div class="metric"><div class="k" data-i18n="heart_rate">Fréquence card.</div><div class="v"><span id="pulse">—</span><small>bpm</small></div></div>
+  </div>
+
+  <div class="controls">
+    <div class="ind-group">
+      <div class="ind-item"><span data-i18n="speed_selected">Vitesse sélectionnée</span><span class="ind-badge" id="speedInd">—</span></div>
+      <div class="ind-item"><span data-i18n="incline_selected">Inclinaison sélectionnée</span><span class="ind-badge warm" id="inclineInd">0.0</span></div>
+    </div>
+    <button type="button" id="btnFan" data-i18n="btn_fan">VENTILO</button>
+    <button type="button" class="stop" id="btnStop" data-i18n="btn_stop">STOP</button>
+  </div>
+
+  <div class="fanmenu" id="fanmenu">
+    <button type="button" data-fan="0" data-i18n="fan_off">ARRÊT</button>
+    <button type="button" data-fan="1" data-i18n="fan_low">BAS</button>
+    <button type="button" data-fan="2" data-i18n="fan_medium">MOYEN</button>
+    <button type="button" data-fan="3" data-i18n="fan_high">HAUT</button>
+    <button type="button" data-fan="4" data-i18n="fan_auto">AUTO</button>
+  </div>
+</div>
+
+<!-- ======================= SUMMARY ==================================== -->
+<div class="screen" id="screenSummary">
+  <div class="summary">
+    <div class="head" id="sumHead" data-i18n="nice_work">Beau travail</div>
+    <div class="sub" id="sumSub" data-i18n="walk_complete">séance terminée</div>
+    <div class="cards">
+      <div class="card"><div class="k" data-i18n="time">Durée</div><div class="v" id="sumTime">0:00</div></div>
+      <div class="card"><div class="k" data-i18n="distance">Distance</div><div class="v"><span id="sumDist">0</span><small>m</small></div></div>
+      <div class="card"><div class="k" data-i18n="calories">Calories</div><div class="v"><span id="sumCal">0</span><small>kcal</small></div></div>
+      <div class="card"><div class="k" data-i18n="avg_speed">Vitesse moy.</div><div class="v"><span id="sumAvg">0.0</span><small>km/h</small></div></div>
+      <div class="card"><div class="k" data-i18n="max_speed">Vitesse max</div><div class="v"><span id="sumMax">0.0</span><small>km/h</small></div></div>
+      <div class="card"><div class="k" data-i18n="avg_incline">Pente moy.</div><div class="v"><span id="sumInc">0.0</span><small>%</small></div></div>
+    </div>
+    <div class="done"><button type="button" class="primary" id="btnDone" data-i18n="btn_done">TERMINER</button></div>
+  </div>
+</div>
+
+<!-- ======================= OVERLAYS =================================== -->
+<div class="overlay" id="confirm">
+  <h1 data-i18n="workout_paused">Séance en pause</h1>
+  <p id="pausedWhere"></p>
+  <div class="row">
+    <button type="button" class="primary" id="btnResume" data-i18n="btn_resume">REPRENDRE</button>
+    <button type="button" class="stop" id="btnEnd" data-i18n="btn_end_workout">TERMINER LA SÉANCE</button>
+  </div>
+  <div class="resume-dock">
+    <div class="resume-note" data-i18n="resume_speed_note"></div>
+    <div class="resume-picks" id="resumePicks"></div>
+  </div>
+</div>
+
+<div class="overlay" id="dmk">
+  <h1 data-i18n="safety_removed">Clé de sécurité retirée</h1>
+  <p data-i18n="safety_insert">Insérez la clé pour activer le tapis</p>
+  <div class="row"><button type="button" class="primary" id="btnDmkOk" data-i18n="btn_key_back">CLÉ REMISE</button></div>
+</div>
+
+<div class="overlay" id="sleep">
+  <div class="t" id="sleepClock">—</div>
+  <div class="w" data-i18n="tap_to_wake">Touchez pour réveiller</div>
+</div>
+
+<script src="stride-i18n.js"></script>
+<script src="stride-core.js"></script>
+<script src="stride-settings.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  STRIDE.stub();
+  var $ = STRIDE.$;
+  var tap = STRIDE.tap;
+  var stepper = STRIDE.stepper;
+  var mmss = STRIDE.mmss;
+  var nf = STRIDE.nf;
+  var KM_PER_MI = 1.60934;
+
+  var walker = STRIDE.defaultWalker();
+  var stepNow = 1;
+  var shownMode = null;
+  var startedAtClock = null;
+  var lastSnap = null;
+
+  /* --- Atomic speed-unit display state -----------------------------------
+     Owned locally by the UI once seeded for the current walker so incoming
+     5 Hz engine polls can never bounce or partially overwrite the display. */
+  var UNITS = ['kph', 'pace', 'mph'];
+  var activeUnit = 'kph';
+  var seededWalker = null;
+
+  function formatPace(kph) {
+    if (kph <= 0.3) return '—';
+    var totalSec = Math.round(3600 / kph);
+    var m = Math.floor(totalSec / 60), sec = totalSec % 60;
+    return m + ':' + (sec < 10 ? '0' : '') + sec;
+  }
+
+  function formatNumericSpeed(kph, unit) {
+    if (unit === 'mph') return (kph / KM_PER_MI).toFixed(1);
+    return kph.toFixed(1);
+  }
+
+  function renderSpeedReadout(targetKph, avgKph) {
+    var isPace = activeUnit === 'pace';
+    $('speedLabel').textContent = STRIDE_I18N.t(isPace ? 'pace' : 'speed');
+    $('speedUnit').textContent  = isPace ? 'min/km' : (activeUnit === 'mph' ? 'mph' : 'km/h');
+    var numEl = $('speedVal');
+    var paceEl = $('speedPace');
+    if (isPace) {
+      numEl.style.display = 'none';
+      paceEl.style.display = 'block';
+      paceEl.textContent = formatPace(targetKph);
+      $('speedAvg').textContent = formatPace(avgKph);
+    } else {
+      paceEl.style.display = 'none';
+      numEl.style.display = 'block';
+      numEl.textContent = formatNumericSpeed(targetKph, activeUnit);
+      $('speedAvg').textContent = formatNumericSpeed(avgKph, activeUnit);
+    }
+  }
+
+  tap($('speedReadout'), function () {
+    var idx = (UNITS.indexOf(activeUnit) + 1) % UNITS.length;
+    activeUnit = UNITS[idx];
+    var tKph = lastSnap ? (lastSnap.targetSpeed || 0) : 0;
+    var aKph = lastSnap ? (lastSnap.avgSpeed || 0) : 0;
+    renderSpeedReadout(tKph, aKph);
+    try { Stride.setSpeedUnit(activeUnit); } catch (e) {}
+  });
+
+  /* --- Welcome steps ----------------------------------------------------- */
+  function showStep(n) {
+    stepNow = n;
+    $('step1').classList.toggle('on', n === 1);
+    $('step2').classList.toggle('on', n === 2);
+    $('btnBack').style.display = n > 1 ? 'block' : 'none';
+    $('btnQuit').style.display = n === 1 ? 'block' : 'none';
+    $('btnSettings').style.display = n === 1 ? 'block' : 'none';
+    $('wFoot').style.display = n === 1 ? 'block' : 'none';
+  }
+
+  function pickWalker(name) {
+    walker = name === 'Guest' ? '' : name;
+    $('whoName').textContent = name === 'Guest' ? STRIDE_I18N.t('guest') : name;
+    seededWalker = null;
+    try { Stride.setWalker(walker); } catch (e) {}
+    showStep(2);
+  }
+
+  function buildPeople() {
+    var box = $('people');
+    box.innerHTML = '';
+    STRIDE.profiles().forEach(function (name) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pick who';
+      var disp = name === 'Guest' ? STRIDE_I18N.t('guest') : name;
+      b.innerHTML = '<span class="initial">' + disp.charAt(0).toUpperCase() + '</span>' +
+                    '<span class="name">' + disp + '</span>';
+      tap(b, function () { pickWalker(name); });
+      box.appendChild(b);
+    });
+    if (!STRIDE.people().length) {
+      var s = document.createElement('button');
+      s.type = 'button';
+      s.className = 'pick who';
+      s.innerHTML = '<span class="initial">+</span><span class="name">' + STRIDE_I18N.t('add_people') + '</span>';
+      tap(s, function () { STRIDE_SETTINGS.open(); });
+      box.appendChild(s);
+    }
+  }
+
+  buildPeople();
+  tap($('pickStart'), function () { Stride.choose(); });
+  tap($('btnBack'), function () { showStep(1); });
+  tap($('btnQuit'), function () { try { Stride.quitApp(); } catch (e) {} });
+  tap($('btnSettings'), function () { STRIDE_SETTINGS.open(); });
+  document.addEventListener('stride-settings-closed', buildPeople);
+
+  /* --- Workout controls -------------------------------------------------- */
+  var fanTimer = null;
+  function closeFan() { $('fanmenu').classList.remove('show'); clearTimeout(fanTimer); }
+
+  tap($('btnFan'), function () {
+    var menu = $('fanmenu');
+    if (menu.classList.contains('show')) { closeFan(); return; }
+    menu.classList.add('show');
+    clearTimeout(fanTimer);
+    fanTimer = setTimeout(closeFan, 5000);
+  });
+  var fanBtns = $('fanmenu').querySelectorAll('button');
+  for (var fi = 0; fi < fanBtns.length; fi++) {
+    (function (btn) {
+      tap(btn, function () { Stride.setFan(parseInt(btn.getAttribute('data-fan'), 10)); closeFan(); });
+    })(fanBtns[fi]);
+  }
+
+  tap($('btnPhaseSkip'), function () {
+    closeFan();
+    if (shownMode === 'warmup') Stride.skipWarmup();
+    else if (shownMode === 'cooldown') Stride.skipCooldown();
+  });
+
+  tap($('btnStop'), function () {
+    if (shownMode !== 'warmup' && shownMode !== 'running' && shownMode !== 'paused') return;
+    closeFan();
+    Stride.pause();
+  });
+
+  tap($('btnResume'), function () { $('confirm').classList.remove('show'); Stride.resume(); });
+  tap($('btnEnd'), function () { $('confirm').classList.remove('show'); Stride.end(); });
+  tap($('btnDone'), function () { Stride.home(); });
+  tap($('btnDmkOk'), function () { Stride.ackDmk(); });
+
+  for (var mph = 1; mph <= 12; mph++) {
+    (function (m) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = String(m);
+      b.setAttribute('data-mph', String(m));
+      tap(b, function () { Stride.setResumeSpeed(m * KM_PER_MI); });
+      $('resumePicks').appendChild(b);
+    })(mph);
+  }
+
+  stepper($('btnSideSpeedUp'), function (d) { Stride.speed(d); }, 0.5, 0.5);
+  stepper($('btnSideSpeedDown'), function (d) { Stride.speed(-d); }, 0.5, 0.5);
+  stepper($('btnSideInclineUp'), function (d) { Stride.incline(d); }, 0.5, 0.5);
+  stepper($('btnSideInclineDown'), function (d) { Stride.incline(-d); }, 0.5, 0.5);
+
+  /* --- 400 m Track ------------------------------------------------------- */
+  var TRACK = STRIDE.track({ straight: 248, radius: 158, cx: 366, cy: 202, squash: 1 });
+  var progress = $('progress'), tail = $('tail'), dot = $('dot');
+  progress.setAttribute('d', TRACK.pathD(0));
+  tail.setAttribute('d', TRACK.pathD(0));
+  [20, 36, 52, 68].forEach(function (inset) {
+    var p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    p.setAttribute('d', TRACK.pathD(inset));
+    $('lanes').appendChild(p);
+  });
+  (function () {
+    var p = TRACK.atFraction(0);
+    var t = $('startTick');
+    t.setAttribute('x1', p.x); t.setAttribute('y1', p.y);
+    t.setAttribute('x2', p.x + p.nx * 15); t.setAttribute('y2', p.y + p.ny * 15);
+  })();
+
+  /* --- Screen switching & Idle sleep ------------------------------------- */
+  var SCREENS = {
+    welcome: 'screenWelcome', warmup: 'screenHud', running: 'screenHud',
+    paused: 'screenHud', cooldown: 'screenHud', summary: 'screenSummary'
+  };
+  var lastTouch = Date.now(), asleep = false;
+
+  function showScreen(mode) {
+    if (mode === shownMode) return;
+    var target = SCREENS[mode] || 'screenWelcome';
+    ['screenWelcome', 'screenHud', 'screenSummary'].forEach(function (id) {
+      $(id).classList.toggle('on', id === target);
+    });
+    if (mode === 'welcome' || mode === 'summary') closeFan();
+    $('confirm').classList.toggle('show', mode === 'paused');
+    if (mode !== 'welcome') STRIDE_SETTINGS.close();
+    if (mode === 'welcome') showStep(1);
+    lastTouch = Date.now();
+    shownMode = mode;
+  }
+
+  function wake() {
+    lastTouch = Date.now();
+    if (!asleep) return;
+    STRIDE.wakeStep($('sleep'), function () {
+      asleep = false;
+      STRIDE.suppress(500);
+      $('sleep').classList.remove('show');
+    });
+  }
+  $('sleep').addEventListener('touchstart', function (e) { e.preventDefault(); wake(); }, { passive: false });
+  $('sleep').addEventListener('mousedown', function (e) { e.preventDefault(); wake(); });
+  document.addEventListener('touchstart', function () { lastTouch = Date.now(); }, { capture: true, passive: true });
+  document.addEventListener('mousedown', function () { lastTouch = Date.now(); }, { capture: true });
+
+  setInterval(function () {
+    var sleepMin = 5;
+    try { sleepMin = Number(JSON.parse(Stride.settingsJson()).sleep_min); } catch (e) {}
+    if (!sleepMin || sleepMin <= 0) return;
+    var restful = shownMode === 'welcome' || shownMode === 'summary' || shownMode === null;
+    if (!asleep && restful && Date.now() - lastTouch > sleepMin * 60000) {
+      asleep = true;
+      $('sleep').classList.add('show');
+      try { Stride.dim(true); } catch (e) {}
+    }
+  }, 5000);
+
+  /* --- Main 5 Hz render entry point -------------------------------------- */
+  function n0(v) { return v != null ? v : 0; }
+
+  function formatBadgeMph(kph) {
+    if (kph < 0.5) return '—';
+    var mph = Math.round((kph / KM_PER_MI) * 2) / 2;
+    return (mph % 1 === 0) ? String(mph) : mph.toFixed(1);
+  }
+
+  window.render = function (s) {
+    lastSnap = s;
+    var whoKey = s.who || '__guest__';
+    if (whoKey !== seededWalker) {
+      seededWalker = whoKey;
+      if (s.speedUnit && UNITS.indexOf(s.speedUnit) >= 0) {
+        activeUnit = s.speedUnit;
+      }
+    }
+
+    var mode = (s.mode || 'welcome').toLowerCase();
+    showScreen(mode);
+    $('dmk').classList.toggle('show', !!s.dmk);
+
+    if (mode === 'summary') {
+      var whoDisp = s.who || '';
+      $('sumHead').textContent = whoDisp ? STRIDE_I18N.t('nice_work_name', { name: whoDisp }) : STRIDE_I18N.t('nice_work');
+      $('sumSub').textContent  = STRIDE_I18N.t('walk_complete');
+      $('sumTime').textContent = mmss(n0(s.elapsed));
+      $('sumDist').textContent = nf(n0(s.distance));
+      $('sumCal').textContent  = nf(n0(s.calories));
+      $('sumAvg').textContent  = n0(s.avgSpeed).toFixed(1);
+      $('sumMax').textContent  = n0(s.maxSpeed).toFixed(1);
+      $('sumInc').textContent  = n0(s.avgIncline).toFixed(1);
+      return;
+    }
+
+    if (mode === 'welcome') {
+      startedAtClock = null;
+      $('startTime').textContent = '';
+      return;
+    }
+
+    if (!startedAtClock) {
+      startedAtClock = new Date().toLocaleTimeString(STRIDE_I18N.t('locale'), { hour: '2-digit', minute: '2-digit' });
+      $('startTime').textContent = STRIDE_I18N.t('started_at', { t: startedAtClock });
+    }
+
+    renderSpeedReadout(n0(s.targetSpeed), n0(s.avgSpeed));
+    $('incline').textContent       = n0(s.targetIncline).toFixed(1);
+    $('inclineActual').textContent = n0(s.incline).toFixed(1);
+
+    $('elapsed').textContent  = mmss(n0(s.elapsed));
+    $('distance').textContent = nf(n0(s.distance));
+    $('calories').textContent = nf(n0(s.calories));
+    $('pulse').textContent    = s.pulse ? String(s.pulse) : '—';
+
+    var modeEl = $('mode');
+    modeEl.textContent = mode === 'warmup' ? STRIDE_I18N.t('mode_warming_up')
+      : mode === 'cooldown' ? STRIDE_I18N.t('mode_cooling_down')
+      : s.ramping === 'resuming' ? STRIDE_I18N.t('mode_resuming')
+      : mode === 'running' ? STRIDE_I18N.t('mode_working_out')
+      : STRIDE_I18N.t('mode_paused');
+    modeEl.setAttribute('data-mode', mode);
+
+    var fan = n0(s.fan);
+    $('btnFan').textContent = fan ? STRIDE_I18N.t('btn_fan') + ' ' + ['', 'I', 'II', 'III', 'A'][fan] : STRIDE_I18N.t('btn_fan');
+    for (var i = 0; i < fanBtns.length; i++) {
+      fanBtns[i].classList.toggle('on', parseInt(fanBtns[i].getAttribute('data-fan'), 10) === fan);
+    }
+
+    $('confirm').classList.toggle('show', mode === 'paused');
+    if (mode === 'paused') {
+      var where = [
+        STRIDE_I18N.t('time_in', { t: mmss(n0(s.elapsed)) }),
+        nf(n0(s.distance)) + ' m',
+        STRIDE_I18N.t('belt_stopped_lc')
+      ];
+      $('pausedWhere').textContent = where.join(' · ');
+      var resumeMph = Math.max(1, Math.min(12, Math.round(n0(s.resumeKph) / KM_PER_MI)));
+      var rBtns = $('resumePicks').querySelectorAll('button');
+      for (var ri = 0; ri < rBtns.length; ri++) {
+        rBtns[ri].classList.toggle('on', parseInt(rBtns[ri].getAttribute('data-mph'), 10) === resumeMph);
+      }
+    }
+
+    $('speedInd').textContent   = formatBadgeMph(n0(s.targetSpeed));
+    $('inclineInd').textContent = n0(s.targetIncline).toFixed(1);
+
+    var moving = (mode === 'running' || mode === 'warmup' || mode === 'cooldown');
+    $('btnStop').classList.toggle('muted', mode === 'cooldown');
+    $('btnSideSpeedUp').classList.toggle('muted', !moving);
+    $('btnSideSpeedDown').classList.toggle('muted', !moving);
+
+    var starting = n0(s.startIn) > 0;
+    var timed = (mode === 'warmup' || mode === 'cooldown');
+    $('phase').classList.toggle('on', starting || timed);
+    $('stage').style.display = (!starting && !timed) ? 'block' : 'none';
+
+    if (!starting && !timed) {
+      var dist = n0(s.distance);
+      var laps = TRACK.laps(dist);
+      var frac = TRACK.lapFraction(dist);
+      $('lap').textContent = String(laps);
+      var dash = TRACK.dashFraction(frac);
+      progress.style.opacity = frac > 0.004 ? '1' : '0';
+      progress.setAttribute('stroke-dasharray', dash.toFixed(1) + ' 1000');
+      if (laps > 0) {
+        tail.style.opacity = '1';
+        tail.setAttribute('stroke-dasharray', (1000 - dash).toFixed(1) + ' 1000');
+        tail.setAttribute('stroke-dashoffset', (-dash).toFixed(1));
+      } else {
+        tail.style.opacity = '0';
+      }
+      dot.style.opacity = dist > 0 ? '1' : '0';
+      if (dist > 0) {
+        var pt = TRACK.atFraction(frac);
+        dot.setAttribute('cx', pt.x.toFixed(1));
+        dot.setAttribute('cy', pt.y.toFixed(1));
+      }
+    }
+
+    if (starting) {
+      var leftStart = n0(s.startIn);
+      $('phase').setAttribute('data-kind', 'warmup');
+      $('phaseName').textContent  = STRIDE_I18N.t(n0(s.elapsed) > 0 ? 'phase_resuming' : 'phase_starting');
+      $('phaseClock').textContent = String(leftStart);
+      $('phaseNote').textContent  = STRIDE_I18N.t('phase_starting_stop');
+      $('phaseBar').style.width   = Math.max(0, Math.min(100, (3 - leftStart) / 3 * 100)) + '%';
+      $('btnPhaseSkip').style.display = 'none';
+    } else if (timed) {
+      var cfgMin = 2;
+      try {
+        var sc = JSON.parse(Stride.settingsJson());
+        cfgMin = mode === 'warmup' ? (sc.warmup_min || 2) : (sc.cooldown_min || 2);
+      } catch (e) {}
+      var total = Math.max(1, cfgMin * 60);
+      var left = n0(s.phaseLeft);
+      $('phase').setAttribute('data-kind', mode);
+      $('phaseName').textContent  = mode === 'warmup' ? STRIDE_I18N.t('phase_warmup') : STRIDE_I18N.t('phase_cooldown');
+      $('phaseClock').textContent = mmss(left);
+      $('phaseNote').textContent  = mode === 'warmup' ? STRIDE_I18N.t('phase_warmup_skip') : STRIDE_I18N.t('phase_cooldown_skip');
+      $('phaseBar').style.width   = Math.max(0, Math.min(100, (1 - left / total) * 100)) + '%';
+      $('btnPhaseSkip').style.display = '';
+    }
+  };
+
+  /* --- Clock & Language -------------------------------------------------- */
+  function greet(h) {
+    if (h < 12) return STRIDE_I18N.t('greet_morning');
+    if (h < 18) return STRIDE_I18N.t('greet_afternoon');
+    return STRIDE_I18N.t('greet_evening');
+  }
+
+  function tickClock() {
+    var d = new Date();
+    var loc = STRIDE_I18N.t('locale');
+    var t = d.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' });
+    var day = d.toLocaleDateString(loc, { weekday: 'long', day: 'numeric', month: 'long' });
+    $('clock').textContent = t;  $('date').textContent  = day;
+    $('wClock').textContent = t; $('wDate').textContent = day;
+    $('sleepClock').textContent = t;
+    $('greeting').textContent = greet(d.getHours());
+  }
+  setInterval(tickClock, 1000);
+
+  function applyLanguage() {
+    STRIDE_I18N.apply();
+    buildPeople();
+    tickClock();
+    if (lastSnap) renderSpeedReadout(n0(lastSnap.targetSpeed), n0(lastSnap.avgSpeed));
+  }
+  document.addEventListener('stride-language-changed', applyLanguage);
+  applyLanguage();
+  STRIDE.fitScreen();
+  showScreen('welcome');
+})();
+</script>
+</body>
+</html>
