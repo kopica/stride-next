@@ -24,7 +24,7 @@ class TreadmillEngine(
     private val clock: EngineClock = JvmSystemEngineClock(),
     private val logger: EngineLogger = EngineLogger.NoOp,
     val flightRecorder: FlightRecorder = FlightRecorder(),
-    private val keyObjectStopDetector: KeyObjectStopDetector = KeyObjectStopDetector.ObserveOnly,
+    private val keyObjectStopDetector: KeyObjectStopDetector = KeyObjectStopDetector.KeyCodeU16(),
     strictFirewall: Boolean = false,
     private val warmupMsProvider: () -> Long = { 120_000L },
     private val warmupKphProvider: () -> Double = { 3.0 },

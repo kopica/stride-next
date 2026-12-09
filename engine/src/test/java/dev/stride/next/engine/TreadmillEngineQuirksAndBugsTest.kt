@@ -21,7 +21,7 @@ class TreadmillEngineQuirksAndBugsTest {
         val clock: VirtualClock = VirtualClock(),
         var warmupMs: Long = 120_000L,
         var warmupKph: Double = 3.0,
-        keyDetector: KeyObjectStopDetector = KeyObjectStopDetector.ByteMatch(0, FakeFitProBoard.KEY_STOP_CODE),
+        keyDetector: KeyObjectStopDetector = KeyObjectStopDetector.KeyCodeU16(),
     ) {
         val states = ArrayList<EngineState>()
         val dumpedFiles = ArrayList<Pair<String, String>>()
@@ -159,7 +159,12 @@ class TreadmillEngineQuirksAndBugsTest {
         assertEquals(EngineSession.WARMUP, h.engine.currentState().session)
         assertTrue(h.engine.currentState().awaitingStart)
 
-        // User presses physical STOP on the console: board stays in IDLE (1), pulses KeyObject[0] = 0x02
+        // Non-STOP physical key (e.g. code 0x0004) must NOT cancel start countdown
+        h.board.pressKeyObjectCode(0x0004, holdDurationMs = 180)
+        h.stepTicks(1)
+        assertTrue("Non-STOP key must not abort start countdown", h.engine.currentState().awaitingStart)
+
+        // User presses physical STOP on the console: board stays in IDLE (1), pulses KeyObject [0..1]=0x0001, [12..13]=0x00F0
         h.board.pressPhysicalStop()
         assertEquals(FitPro.Mode.IDLE, h.board.workoutMode)
 
@@ -169,20 +174,20 @@ class TreadmillEngineQuirksAndBugsTest {
         assertFalse(after.awaitingStart)
         assertEquals(0.0, h.board.actualKph, 1e-6)
 
-        // Verify FlightRecorder captured the exact KeyObject byte diff `[0]:FF->02`
+        // Verify FlightRecorder captured the exact real-hardware KeyObject diff `[0]:04->01` or `[0]:00->01`
         val probeEvents = h.recorder.snapshot().filter { it.kind == FlightRecorder.Kind.PROBE }
-        assertTrue("FlightRecorder must log KeyObject diff", probeEvents.any { it.summary.contains("[0]:FF->02") })
+        assertTrue("FlightRecorder must log KeyObject STOP payload", probeEvents.any { it.summary.contains("01 00 FF FF") })
     }
 
     @Test
     fun bug2_observeOnlyKeyObjectMode_recordsRawDiffWithoutBreakingTelemetry() {
         val h = Harness(keyDetector = KeyObjectStopDetector.ObserveOnly)
         h.boot()
-        h.board.pressPhysicalStop() // KeyObject changes from all-FF to 02 FF... while idle
+        h.board.pressPhysicalStop() // KeyObject changes from 00 00... to 01 00... F0 00 while idle
         h.advanceMs(600L)
         assertTrue(h.engine.currentState().boardOk)
         val probeEvents = h.recorder.snapshot().filter { it.kind == FlightRecorder.Kind.PROBE }
-        assertTrue(probeEvents.any { it.summary.contains("[0]:FF->02") })
+        assertTrue(probeEvents.any { it.summary.contains("[0]:00->01,[12]:00->F0") })
     }
 
     // =========================================================================

@@ -33,8 +33,15 @@ internal class FakeFitProBoard(
 ) : FitProTransport {
 
     companion object {
-        const val KEY_STOP_CODE = 0x02
+        const val KEY_STOP_CODE = KeyObjectStopDetector.FITPRO_STOP_KEY_CODE // 0x0001 confirmed on ProForm MP10-ARGON
         const val DEFAULT_START_CENTI_KPH = 322 // 2.0 mph = 3.22 km/h
+
+        fun restingKeyObject(): ByteArray = byteArrayOf(
+            0x00, 0x00,
+            0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(),
+            0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(),
+            0x00, 0x00, 0x00, 0x00,
+        )
     }
 
     override var isOpen: Boolean = true
@@ -78,8 +85,8 @@ internal class FakeFitProBoard(
     var reacquireCount: Int = 0
         private set
 
-    // 14-byte KeyObject payload: defaults to all 0xFF at rest (tests sentinel immunity!)
-    private val keyObjectBytes = ByteArray(14) { 0xFF.toByte() }
+    // Exact 14-byte KeyObject payload captured on ProForm MP10-ARGON sw 83
+    private val keyObjectBytes = restingKeyObject()
     private var pendingKeyPulseClear = false
 
     data class WireRecord(val tx: ByteArray, val rx: ByteArray?)
@@ -101,16 +108,24 @@ internal class FakeFitProBoard(
                 workoutMode = FitPro.Mode.RESULTS
             }
             workoutMode == FitPro.Mode.IDLE -> {
-                // Critical FitPro sw 83 behavior: WorkoutMode stays IDLE (1)!
-                // Only KeyObject (field 7) reflects the physical STOP press.
-                keyObjectBytes[0] = KEY_STOP_CODE.toByte()
-                pendingKeyPulseClear = false
+                // Confirmed FitPro sw 83 behavior: WorkoutMode stays IDLE (1);
+                // KeyObject (field 7) reports [0..1] = 0x0001 (STOP) and [12..13] = hold duration ms.
+                pressKeyObjectCode(KEY_STOP_CODE, holdDurationMs = 240)
             }
         }
     }
 
+    fun pressKeyObjectCode(codeU16: Int, holdDurationMs: Int = 210) {
+        restingKeyObject().copyInto(keyObjectBytes)
+        keyObjectBytes[0] = (codeU16 and 0xFF).toByte()
+        keyObjectBytes[1] = ((codeU16 ushr 8) and 0xFF).toByte()
+        keyObjectBytes[12] = (holdDurationMs and 0xFF).toByte()
+        keyObjectBytes[13] = ((holdDurationMs ushr 8) and 0xFF).toByte()
+        pendingKeyPulseClear = false
+    }
+
     fun releasePhysicalKeys() {
-        keyObjectBytes.fill(0xFF.toByte())
+        restingKeyObject().copyInto(keyObjectBytes)
         pendingKeyPulseClear = false
     }
 
@@ -327,10 +342,10 @@ internal class FakeFitProBoard(
             }
             val snapshot = keyObjectBytes.copyOf()
             if (pendingKeyPulseClear) {
-                keyObjectBytes.fill(0xFF.toByte())
+                restingKeyObject().copyInto(keyObjectBytes)
                 pendingKeyPulseClear = false
-            } else if (keyObjectBytes.any { it != 0xFF.toByte() }) {
-                // Hold the pressed key code for one read, then auto-release on subsequent read.
+            } else if (!keyObjectBytes.contentEquals(restingKeyObject())) {
+                // Hold the pressed key code for one read, then auto-release to resting bytes on next read.
                 pendingKeyPulseClear = true
             }
             return FitPro.replyFrame(dev, FitPro.Cmd.READ_WRITE_DATA, FitPro.Status.DONE, snapshot)

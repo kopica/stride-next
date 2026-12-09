@@ -31,7 +31,7 @@ class SafetyInvariantFuzzerTest {
             clock = clock,
             logger = EngineLogger.NoOp,
             flightRecorder = recorder,
-            keyObjectStopDetector = KeyObjectStopDetector.ByteMatch(0, FakeFitProBoard.KEY_STOP_CODE),
+            keyObjectStopDetector = KeyObjectStopDetector.KeyCodeU16(),
             strictFirewall = true, // Zero tolerance for any unsafe outbound wire frame!
             warmupMsProvider = { if (rng.nextBoolean()) 60_000L else 0L },
             warmupKphProvider = {
