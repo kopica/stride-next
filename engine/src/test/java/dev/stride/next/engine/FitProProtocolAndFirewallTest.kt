@@ -62,6 +62,27 @@ class FitProProtocolAndFirewallTest {
     }
 
     @Test
+    fun fitPro_realHardware64ByteFfPaddedHidReplies_parseCleanly() {
+        // Exact 64-byte USB HID replies captured from ProForm MP10-ARGON (FitPro sw 83)
+        val devInfoReply = TraceReplayTransport.parseHex(
+            "04 1D 81 02 53 01 01 00 00 00 00 FF 0F DB FF FB DB FC FB FB 0C E7 1F 00 C0 D5 10 18 78 " +
+                List(35) { "FF" }.joinToString(" ")
+        )
+        assertEquals(64, devInfoReply.size)
+        assertTrue("64-byte 0xFF-padded HID frame must be valid", FitPro.isValid(devInfoReply))
+        val id = FitPro.parseDeviceInfo(devInfoReply)
+        assertNotNull(id)
+        assertEquals(83, id!!.softwareVersion)
+
+        val actualKphReply = TraceReplayTransport.parseHex(
+            "04 07 02 02 00 00 0F " + List(57) { "FF" }.joinToString(" ")
+        )
+        assertEquals(64, actualKphReply.size)
+        assertNull(FitPro.rejectReason(actualKphReply, listOf(FitPro.Field.ACTUAL_KPH)))
+        assertEquals(0.0, FitPro.parse(actualKphReply, listOf(FitPro.Field.ACTUAL_KPH)).getValue(FitPro.Field.ACTUAL_KPH), 1e-6)
+    }
+
+    @Test
     fun fitPro_systemInfoPartNumberFixup_applies370357To374677() {
         val payload = ByteArray(15)
         FitPro.putIntLe(payload, 3, 39915)

@@ -389,7 +389,7 @@ internal object FitPro {
     fun isValid(frame: ByteArray): Boolean {
         if (frame.size < 4 || frame.size > MAX_MSG) return false
         val len = frame[1].toInt() and 0xFF
-        if (len < 4 || len != frame.size) return false
+        if (len < 4 || len > frame.size) return false
         return frame[len - 1] == checksum(frame, len)
     }
 

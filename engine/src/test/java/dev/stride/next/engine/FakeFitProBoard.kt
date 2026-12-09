@@ -48,6 +48,8 @@ internal class FakeFitProBoard(
     var keyObjectSupportedDevice: Byte? = FitPro.Dev.TREADMILL
     var rejectDirectPauseToIdle: Boolean = true
     var rejectResumeFromPause: Boolean = false
+    /** Real USB HID interrupt IN transfers always return fixed 64-byte packets padded with 0xFF. */
+    var padRepliesToHid64: Boolean = true
     /** Optional -1 centi-kph echo bias to test 3.21 vs 3.22 wire echoes. */
     var kphEchoBiasCenti: Int = 0
 
@@ -229,7 +231,12 @@ internal class FakeFitProBoard(
             history.add(WireRecord(txCopy, null))
             return null
         }
-        val reply = processFrame(txCopy)
+        val rawReply = processFrame(txCopy)
+        val reply = if (rawReply != null && padRepliesToHid64 && rawReply.size < FitPro.MAX_MSG) {
+            ByteArray(FitPro.MAX_MSG) { i -> if (i < rawReply.size) rawReply[i] else 0xFF.toByte() }
+        } else {
+            rawReply
+        }
         history.add(WireRecord(txCopy, reply?.copyOf()))
         return reply
     }
