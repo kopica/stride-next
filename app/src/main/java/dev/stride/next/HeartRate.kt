@@ -19,7 +19,6 @@ import android.os.Looper
 import android.os.ParcelUuid
 import android.os.SystemClock
 import android.util.Log
-import dev.stride.next.engine.FitProConnection
 import java.util.UUID
 
 /**
@@ -80,7 +79,7 @@ class HeartRate(private val context: Context) {
         try {
             scanner.startScan(listOf(filter), settings, scanCallback)
         } catch (e: SecurityException) {
-            Log.w(FitProConnection.TAG, "hr: no scan permission (${e.message})")
+            Log.w(UsbFitProTransport.TAG, "hr: no scan permission (${e.message})")
             scanning = false
             return
         }
@@ -109,7 +108,7 @@ class HeartRate(private val context: Context) {
         }
 
         override fun onScanFailed(code: Int) {
-            Log.w(FitProConnection.TAG, "hr: scan failed ($code)")
+            Log.w(UsbFitProTransport.TAG, "hr: scan failed ($code)")
             scanning = false
         }
     }
@@ -143,7 +142,7 @@ class HeartRate(private val context: Context) {
             return
         }
         seeking = true
-        Log.i(FitProConnection.TAG, "hr: looking for $address")
+        Log.i(UsbFitProTransport.TAG, "hr: looking for $address")
 
         handler.postDelayed({
             if (!seeking) return@postDelayed
@@ -294,7 +293,7 @@ class HeartRate(private val context: Context) {
             data[1].toInt() and 0xFF
         }
         if (bpm <= 0 || bpm > 250) return
-        if (lastBpm == 0) Log.i(FitProConnection.TAG, "hr: reading $bpm bpm")
+        if (lastBpm == 0) Log.i(UsbFitProTransport.TAG, "hr: reading $bpm bpm")
         lastBpm = bpm
         lastAt = SystemClock.elapsedRealtime()
     }

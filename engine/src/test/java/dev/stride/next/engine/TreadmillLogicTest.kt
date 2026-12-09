@@ -35,23 +35,12 @@ class TreadmillLogicTest {
         override val warmupKph: Double = 3.0
         override val minKph: Double = 1.0
         override val maxKph: Double = 19.31
-        override val stopDecelRate: Double = 10.0
-        override val stopEaseAboveKph: Double = 6.0
 
         var writeEpochs: Int = 0
 
         override fun queueWrite(w: Map<FitPro.Field, Double>?) {
             pendingWrite = w
             writeEpochs++
-        }
-
-        override fun beginWindDown(rate: Double, floor: Double, why: String): Boolean {
-            if (targetKph <= floor || dmk) return false
-            stopping = true
-            rampTo = 0.0
-            rampReason = "stopping"
-            queueWrite(null)
-            return true
         }
 
         override fun abortStart(why: String) {
@@ -73,7 +62,6 @@ class TreadmillLogicTest {
 
     @Test
     fun stepHalfMph_neverStallsOnFitProWireEchoesOrRoundedKph() {
-        // Real FitPro 0.01 km/h echoes AND 0.1 km/h rounded echoes that previously stalled + or -
         val cases = listOf(
             1.0 to listOf(1.60, 1.61, 1.6),
             1.5 to listOf(2.41, 2.42, 2.4),
@@ -219,13 +207,26 @@ class TreadmillLogicTest {
     }
 
     @Test
-    fun scenario_screenStopSendsPauseAloneWithoutZeroKph() {
+    fun scenario_screenStopSendsPauseImmediatelyAtHighSpeedWithoutZeroKph() {
         val v = FakeVars()
         v.session = Session.ACTIVE
-        v.targetKph = 4.8
+        v.targetKph = 10.0 * TreadmillLogic.KM_PER_MI // 16.09 km/h (10 mph)
         TreadmillLogic.enterPaused(v, fromBoard = false, reason = "stop pressed", nowMs = 10_000L)
+        assertFalse(v.stopping)
+        assertEquals(10.0 * TreadmillLogic.KM_PER_MI, v.pausedKph, 1e-6)
         assertEquals(mapOf(FitPro.Field.WORKOUT_MODE to FitPro.Mode.PAUSE.toDouble()), v.pendingWrite)
         assertFalse(v.pendingWrite!!.containsKey(FitPro.Field.KPH))
+    }
+
+    @Test
+    fun scenario_pauseMidRamp_preservesFinalRampTargetSpeed() {
+        val v = FakeVars()
+        v.session = Session.ACTIVE
+        v.targetKph = 2.4 // mid-ramp step
+        v.rampTo = 6.0 * TreadmillLogic.KM_PER_MI
+        v.rampReason = "resuming"
+        TreadmillLogic.enterPaused(v, fromBoard = true, reason = "physical STOP", nowMs = 20_000L)
+        assertEquals(6.0 * TreadmillLogic.KM_PER_MI, v.pausedKph, 1e-6)
     }
 
     @Test

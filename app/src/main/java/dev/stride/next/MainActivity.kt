@@ -22,9 +22,9 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import dev.stride.next.engine.EngineState
-import dev.stride.next.engine.FitProConnection
+import dev.stride.next.engine.FlightRecorder
+import dev.stride.next.engine.TreadmillController
 import dev.stride.next.engine.TreadmillEngine
-import dev.stride.next.engine.TreadmillLogic
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -32,31 +32,48 @@ import java.util.Locale
 /**
  * STRIDE Next — Thin UI host.
  *
- * All USB FitPro framing, safety interlocks, physical button precedence,
- * and workout state live inside [TreadmillEngine]. This Activity solely
- * connects [TreadmillEngine], [HeartRate], [Settings], and the WebView HUD.
+ * All FitPro binary framing, safety firewalling, physical button precedence,
+ * and workout state live inside the pure-JVM `:engine` module ([TreadmillEngine]).
+ * This Activity solely binds Android USB/BLE, [Settings], black-box flight dump
+ * hooks, and the WebView HUD to [TreadmillController].
  */
 class MainActivity : Activity() {
 
     companion object {
-        const val TAG = FitProConnection.TAG
+        const val TAG = UsbFitProTransport.TAG
         const val ACTION_USB_PERMISSION = "dev.stride.next.USB_PERMISSION"
+        const val ACTION_DUMP_FLIGHTBOX = "dev.stride.next.DUMP_FLIGHTBOX"
         const val SCAN_PERMISSION = 1
         const val SIBLING_PACKAGE = "dev.stride.hud"
+        @Volatile private var crashHookInstalled = false
     }
 
     private lateinit var web: WebView
     private val cfg by lazy { Settings(this) }
     private val strap by lazy { HeartRate(this) }
+    private val usbTransport by lazy { UsbFitProTransport(this) }
+    private val flightPersistence by lazy { AndroidFlightPersistence(filesDir, TAG) }
+    private val uiDispatcher by lazy { ConflatedUiDispatcher(this) { pushStateOnUi(it) } }
     @Volatile private var walker = ""
 
-    private val engine by lazy {
+    private val recorder by lazy {
+        FlightRecorder(
+            capacity = 3000,
+            dumpSink = { reason, jsonl -> flightPersistence.dumpJsonl(reason, jsonl) },
+            incidentSink = { monoMs, wallMs, line -> flightPersistence.recordIncident(monoMs, wallMs, line) },
+        )
+    }
+
+    private val engine: TreadmillController by lazy {
         TreadmillEngine(
-            context = this,
+            rawTransport = usbTransport,
+            clock = AndroidEngineClock(),
+            logger = AndroidEngineLogger(TAG),
+            flightRecorder = recorder,
             warmupMsProvider = { cfg.warmupMs() },
             warmupKphProvider = { cfg.warmupKph() },
             pulseProvider = { boardPulse -> pulseNow(boardPulse) },
-            onState = { state -> pushState(state) },
+            onState = { state -> uiDispatcher.dispatch(state) },
         )
     }
 
@@ -68,8 +85,16 @@ class MainActivity : Activity() {
             val device: UsbDevice? = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)
             if (granted && device != null) {
                 stopSiblingBackgroundApp()
-                engine.openDevice(device)
+                openAndStartEngine(device)
             } else Log.w(TAG, "USB permission denied")
+        }
+    }
+
+    private val dumpReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != ACTION_DUMP_FLIGHTBOX) return
+            val path = engine.dumpFlightBox("adb")
+            if (path == null) Log.e(TAG, "FLIGHTBOX DUMP FAILED")
         }
     }
 
@@ -77,6 +102,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
+        installCrashRecorderHook()
 
         walker = cfg.defaultWalker()
         applyBrightness()
@@ -101,12 +127,16 @@ class MainActivity : Activity() {
             View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
 
-        val filter = IntentFilter(ACTION_USB_PERMISSION)
+        val usbFilter = IntentFilter(ACTION_USB_PERMISSION)
+        val dumpFilter = IntentFilter(ACTION_DUMP_FLIGHTBOX)
         if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(permissionReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            registerReceiver(permissionReceiver, usbFilter, Context.RECEIVER_NOT_EXPORTED)
+            registerReceiver(dumpReceiver, dumpFilter, Context.RECEIVER_EXPORTED)
         } else {
             @Suppress("UnspecifiedRegisterReceiverFlag")
-            registerReceiver(permissionReceiver, filter)
+            registerReceiver(permissionReceiver, usbFilter)
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(dumpReceiver, dumpFilter)
         }
 
         // Wait briefly until onResume completes so any previous foreground app
@@ -116,24 +146,52 @@ class MainActivity : Activity() {
             if (isFinishing) return@postDelayed
             stopSiblingBackgroundApp()
             applyStrap()
-            engine.startDiscovery { device ->
-                val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_IMMUTABLE else 0
-                val pi = PendingIntent.getBroadcast(
-                    this, 0, Intent(ACTION_USB_PERMISSION).setPackage(packageName), flags
-                )
-                runOnUiThread {
-                    (getSystemService(Context.USB_SERVICE) as UsbManager).requestPermission(device, pi)
-                }
-            }
+            usbTransport.startDiscovery(
+                onReady = { device -> openAndStartEngine(device) },
+                onNeedPermission = { device ->
+                    val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_IMMUTABLE else 0
+                    val pi = PendingIntent.getBroadcast(
+                        this, 0, Intent(ACTION_USB_PERMISSION).setPackage(packageName), flags
+                    )
+                    runOnUiThread {
+                        (getSystemService(Context.USB_SERVICE) as UsbManager).requestPermission(device, pi)
+                    }
+                },
+            )
         }, 650L)
+    }
+
+    private fun openAndStartEngine(device: UsbDevice) {
+        val err = usbTransport.open(device)
+        if (err != null) {
+            Log.e(TAG, "USB open failed: $err")
+            return
+        }
+        engine.startPolling()
+    }
+
+    private fun installCrashRecorderHook() {
+        if (crashHookInstalled) return
+        crashHookInstalled = true
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try {
+                recorder.recordIncident(
+                    monoMs = android.os.SystemClock.elapsedRealtime(),
+                    wallMs = System.currentTimeMillis(),
+                    line = "UNCAUGHT EXCEPTION on ${t.name}: ${e.javaClass.simpleName}: ${e.message}",
+                    autoDumpReason = "crash",
+                )
+            } catch (_: Throwable) {}
+            previous?.uncaughtException(t, e)
+        }
     }
 
     override fun onStop() {
         super.onStop()
         // When leaving to KISS Launcher outside an active workout, release USB & BLE
         // immediately so the original STRIDE app can claim them cleanly.
-        val s = engine.currentState().session
-        if (!TreadmillLogic.Session.isMoving(s) && s != TreadmillLogic.Session.PAUSED && !isChangingConfigurations) {
+        if (!engine.currentState().hasActiveSession && !isChangingConfigurations) {
             Log.i(TAG, "app stopped while idle — closing to release USB & BLE")
             finish()
         }
@@ -143,6 +201,7 @@ class MainActivity : Activity() {
         engine.stop()
         strap.disconnect()
         try { unregisterReceiver(permissionReceiver) } catch (_: IllegalArgumentException) {}
+        try { unregisterReceiver(dumpReceiver) } catch (_: IllegalArgumentException) {}
         super.onDestroy()
     }
 
@@ -162,12 +221,10 @@ class MainActivity : Activity() {
         else -> strap.bpm().takeIf { it > 0 } ?: fromBoard
     }
 
-    private fun pushState(state: EngineState) {
+    private fun pushStateOnUi(state: EngineState) {
         val w = walker
         val json = state.toJson(who = w, speedUnit = cfg.speedUnitFor(w))
-        runOnUiThread {
-            if (!isFinishing) web.evaluateJavascript("window.render && window.render($json)", null)
-        }
+        web.evaluateJavascript("window.render && window.render($json)", null)
     }
 
     private fun applyBrightness() = runOnUiThread {
@@ -211,6 +268,7 @@ class MainActivity : Activity() {
         @JavascriptInterface fun ackDmk() = engine.ackSafetyKey()
         @JavascriptInterface fun wakeState(): String = engine.wakeState()
         @JavascriptInterface fun wakeBoard() = engine.wakeBoard()
+        @JavascriptInterface fun dumpFlightBox(): String = engine.dumpFlightBox("ui") ?: ""
 
         @JavascriptInterface fun setWalker(name: String) {
             walker = name

@@ -811,7 +811,7 @@ button.muted{opacity:.4}
       }
     }
 
-    $('speedInd').textContent   = formatBadgeMph(n0(s.targetSpeed));
+    $('speedInd').textContent   = formatBadgeMph(n0(s.selectedSpeed != null ? s.selectedSpeed : s.targetSpeed));
     $('inclineInd').textContent = n0(s.targetIncline).toFixed(1);
 
     var moving = (mode === 'running' || mode === 'warmup' || mode === 'cooldown');

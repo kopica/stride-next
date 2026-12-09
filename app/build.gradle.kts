@@ -35,6 +35,13 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 
+// Hardware safety gate: no APK can be built unless 100% of the pure-JVM engine
+// protocol, quirk, and safety-invariant test suite passes.
+tasks.matching { it.name == "preBuild" }.configureEach {
+    dependsOn(":engine:test")
+}
+
 dependencies {
+    implementation(project(":engine"))
     testImplementation("junit:junit:4.13.2")
 }

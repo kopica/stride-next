@@ -303,6 +303,7 @@
       ackDmk: function () {},
       wakeState: function () { return 'awake'; },
       wakeBoard: function () {},
+      dumpFlightBox: function () { return ''; },
       setWalker: function () {},
       setSpeedUnit: function () {},
       quitApp: function () {},

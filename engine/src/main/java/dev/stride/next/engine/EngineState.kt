@@ -2,15 +2,38 @@ package dev.stride.next.engine
 
 import java.util.Locale
 
+/** Workout session states exposed on [EngineState]. */
+object EngineSession {
+    const val WELCOME = 0
+    const val WARMUP = 1
+    const val ACTIVE = 2
+    const val PAUSED = 3
+    const val COOLDOWN = 4
+    const val SUMMARY = 5
+
+    fun name(v: Int): String = when (v) {
+        WELCOME -> "welcome"
+        WARMUP -> "warmup"
+        ACTIVE -> "running"
+        PAUSED -> "paused"
+        COOLDOWN -> "cooldown"
+        SUMMARY -> "summary"
+        else -> "unknown"
+    }
+
+    fun isMoving(v: Int): Boolean = v == WARMUP || v == ACTIVE || v == COOLDOWN
+}
+
 /**
  * Immutable read-only state snapshot emitted by [TreadmillEngine].
  * Represents the complete physical & workout session truth at a given instant.
  * UI themes and features consume this snapshot without ever touching USB or FitPro.
  */
 data class EngineState(
-    val session: Int = TreadmillLogic.Session.WELCOME,
+    val session: Int = EngineSession.WELCOME,
     val speedKph: Double = 0.0,
     val targetSpeedKph: Double = 0.0,
+    val selectedSpeedKph: Double = 0.0,
     val actualInclinePct: Double = 0.0,
     val targetInclinePct: Double = 0.0,
     val distanceM: Double = 0.0,
@@ -37,9 +60,13 @@ data class EngineState(
     val maxKph: Double = 19.0,
     val minGrade: Double = -3.0,
     val maxGrade: Double = 12.0,
-    val deviceId: Byte = FitPro.Dev.TREADMILL,
+    val deviceId: Byte = 4,
 ) {
-    val mode: String get() = TreadmillLogic.Session.name(session)
+    val mode: String get() = EngineSession.name(session)
+    val hasActiveSession: Boolean
+        get() = EngineSession.isMoving(session) || session == EngineSession.PAUSED
+
+    private fun fin(v: Double): Double = if (v.isFinite()) v else 0.0
 
     private fun esc(s: String): String = buildString(s.length) {
         for (c in s) when {
@@ -53,29 +80,30 @@ data class EngineState(
         }
     }
 
-    fun toJson(who: String, speedUnit: String): String = buildString(512) {
+    fun toJson(who: String, speedUnit: String): String = buildString(560) {
         val u = Locale.US
         append('{')
         append("\"mode\":\"$mode\",")
-        append("\"speed\":${"%.2f".format(u, speedKph)},")
-        append("\"targetSpeed\":${"%.2f".format(u, targetSpeedKph)},")
-        append("\"incline\":${"%.1f".format(u, actualInclinePct)},")
-        append("\"targetIncline\":${"%.1f".format(u, targetInclinePct)},")
-        append("\"distance\":${"%.0f".format(u, distanceM)},")
-        append("\"elapsed\":${"%.0f".format(u, elapsedSec)},")
-        append("\"calories\":${"%.0f".format(u, caloriesKcal)},")
+        append("\"speed\":${"%.2f".format(u, fin(speedKph))},")
+        append("\"targetSpeed\":${"%.2f".format(u, fin(targetSpeedKph))},")
+        append("\"selectedSpeed\":${"%.2f".format(u, fin(selectedSpeedKph))},")
+        append("\"incline\":${"%.1f".format(u, fin(actualInclinePct))},")
+        append("\"targetIncline\":${"%.1f".format(u, fin(targetInclinePct))},")
+        append("\"distance\":${"%.0f".format(u, fin(distanceM))},")
+        append("\"elapsed\":${"%.0f".format(u, fin(elapsedSec))},")
+        append("\"calories\":${"%.0f".format(u, fin(caloriesKcal))},")
         append("\"pulse\":$pulseBpm,")
         append("\"fan\":$fanLevel,")
         append("\"dmk\":$dmk,")
         append("\"ramping\":\"${esc(ramping)}\",")
-        append("\"phaseLeft\":${"%.0f".format(u, phaseLeftSec)},")
+        append("\"phaseLeft\":${"%.0f".format(u, fin(phaseLeftSec))},")
         append("\"awaitingStart\":$awaitingStart,")
         append("\"startIn\":$startInSec,")
-        append("\"resumeKph\":${"%.2f".format(u, resumeKph)},")
-        append("\"avgSpeed\":${"%.2f".format(u, avgSpeedKph)},")
-        append("\"maxSpeed\":${"%.2f".format(u, maxSpeedKph)},")
-        append("\"avgIncline\":${"%.1f".format(u, avgInclinePct)},")
-        append("\"maxIncline\":${"%.1f".format(u, maxInclinePct)},")
+        append("\"resumeKph\":${"%.2f".format(u, fin(resumeKph))},")
+        append("\"avgSpeed\":${"%.2f".format(u, fin(avgSpeedKph))},")
+        append("\"maxSpeed\":${"%.2f".format(u, fin(maxSpeedKph))},")
+        append("\"avgIncline\":${"%.1f".format(u, fin(avgInclinePct))},")
+        append("\"maxIncline\":${"%.1f".format(u, fin(maxInclinePct))},")
         append("\"avgPulse\":$avgPulseBpm,")
         append("\"maxPulse\":$maxPulseBpm,")
         append("\"boardMode\":$boardMode,")

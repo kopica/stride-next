@@ -1,4 +1,4 @@
-package dev.stride.next.engine
+package dev.stride.next
 
 import android.content.Context
 import android.hardware.usb.UsbConstants
@@ -8,17 +8,19 @@ import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import android.util.Log
+import dev.stride.next.engine.FitProTransport
+import kotlin.concurrent.thread
 
 /**
- * USB HID interrupt transport to the FitPro control board.
- * Owned exclusively by [TreadmillEngine]'s single poll worker thread.
+ * Android USB HID interrupt implementation of [FitProTransport].
+ * Lives in `:app` so `:engine` remains 100% pure JVM without Android SDK dependencies.
  */
-class FitProConnection(private val context: Context) {
+class UsbFitProTransport(private val context: Context) : FitProTransport {
 
     companion object {
         const val TAG = "StrideNext"
-        const val VID = 0x213c
-        const val PID = 0x0002
+        const val VID = FitProTransport.USB_VID
+        const val PID = FitProTransport.USB_PID
         private const val READ_TIMEOUT_MS = 1000
         private const val WRITE_TIMEOUT_MS = 200
     }
@@ -27,8 +29,9 @@ class FitProConnection(private val context: Context) {
     private var iface: UsbInterface? = null
     private var epIn: UsbEndpoint? = null
     private var epOut: UsbEndpoint? = null
+    @Volatile private var discovering = false
 
-    val isOpen: Boolean get() = connection != null
+    override val isOpen: Boolean get() = connection != null
 
     fun findDevice(): UsbDevice? {
         val manager = context.getSystemService(Context.USB_SERVICE) as UsbManager
@@ -38,6 +41,39 @@ class FitProConnection(private val context: Context) {
     fun hasPermission(device: UsbDevice): Boolean {
         val manager = context.getSystemService(Context.USB_SERVICE) as UsbManager
         return manager.hasPermission(device)
+    }
+
+    fun startDiscovery(
+        onReady: (UsbDevice) -> Unit,
+        onNeedPermission: (UsbDevice) -> Unit,
+    ) {
+        if (discovering || isOpen) return
+        discovering = true
+        thread(name = "usb-wait") {
+            var announced = false
+            while (discovering && !isOpen) {
+                val device = findDevice()
+                if (device == null) {
+                    if (!announced) {
+                        Log.e(TAG, "control board not on the USB bus — waiting")
+                        announced = true
+                    }
+                    try {
+                        Thread.sleep(3000)
+                    } catch (_: InterruptedException) {
+                        return@thread
+                    }
+                    continue
+                }
+                discovering = false
+                if (hasPermission(device)) {
+                    onReady(device)
+                } else {
+                    onNeedPermission(device)
+                }
+                return@thread
+            }
+        }
     }
 
     fun open(device: UsbDevice): String? {
@@ -69,7 +105,15 @@ class FitProConnection(private val context: Context) {
         return "no interrupt IN+OUT pair found"
     }
 
-    fun close() {
+    override fun reacquire(): Boolean {
+        val device = findDevice() ?: return false
+        if (!hasPermission(device)) return false
+        close()
+        return open(device) == null
+    }
+
+    override fun close() {
+        discovering = false
         iface?.let { connection?.releaseInterface(it) }
         connection?.close()
         connection = null
@@ -78,18 +122,18 @@ class FitProConnection(private val context: Context) {
         epOut = null
     }
 
-    fun exchange(frame: ByteArray): ByteArray? {
+    override fun exchange(frame: ByteArray): ByteArray? {
         val conn = connection ?: return null
         val out = epOut ?: return null
         val inn = epIn ?: return null
 
         val sent = conn.bulkTransfer(out, frame, frame.size, WRITE_TIMEOUT_MS)
         if (sent < 0) {
-            Log.w(TAG, "write failed: ${FitPro.hex(frame)}")
+            Log.w(TAG, "write failed: ${FitProTransport.hex(frame)}")
             return null
         }
 
-        val buf = ByteArray(FitPro.MAX_MSG)
+        val buf = ByteArray(FitProTransport.MAX_FRAME_BYTES)
         val n = conn.bulkTransfer(inn, buf, buf.size, READ_TIMEOUT_MS)
         if (n <= 0) return null
         return buf.copyOf(n)

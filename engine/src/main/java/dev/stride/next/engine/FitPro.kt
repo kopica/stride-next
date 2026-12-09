@@ -4,18 +4,28 @@ import java.util.Locale
 
 /**
  * FitPro protocol — the ICON / ProForm / NordicTrack control board ("brainboard").
- * Sealed inside `dev.stride.next.engine`: pure binary framing, encoding, decoding,
- * and VerifySecurity hash calculation with zero Android or UI dependencies.
+ * Sealed `internal` inside `:engine`: pure binary framing, encoding, decoding,
+ * raw field probing (`KeyObject`), and `VerifySecurity` hash calculation with
+ * zero Android or UI dependencies.
  */
-object FitPro {
+internal object FitPro {
 
-    const val MAX_MSG = 64
+    const val MAX_MSG = FitProTransport.MAX_FRAME_BYTES
+    const val KEY_OBJECT_FIELD_ID = 7
+    const val START_REQUESTED_FIELD_ID = 96
 
     object Cmd {
         const val NONE = 0
+        const val PORTAL_DEV_LISTEN = 1
         const val READ_WRITE_DATA = 2
+        const val TEST = 3
         const val CONNECT = 4
         const val DISCONNECT = 5
+        const val CALIBRATE = 6
+        const val UPDATE = 9
+        const val ENTER_BOOTLOADER = 56
+        const val SET_TESTING_KEY = 112
+        const val SET_TESTING_TACH = 113
         const val SUPPORTED_DEVICES = 128
         const val DEVICE_INFO = 129
         const val SYSTEM_INFO = 130
@@ -29,6 +39,8 @@ object FitPro {
         const val TREADMILL: Byte = 4
         const val SPEED: Byte = 65
         const val GRADE: Byte = 66
+        const val KEY_PRESS: Byte = 71
+        const val SAFETY: Byte = 75
     }
 
     object Status {
@@ -140,8 +152,18 @@ object FitPro {
         }
 
         fun encode(value: Double): ByteArray {
+            if (this == PULSE) {
+                val out = ByteArray(size)
+                out[0] = (Math.round(value).toInt() and 0xFF).toByte()
+                return out
+            }
             val raw = Math.round(value / scale)
             return ByteArray(size) { i -> ((raw shr (8 * i)) and 0xFF).toByte() }
+        }
+
+        companion object {
+            private val BY_ID: Map<Int, Field> = entries.associateBy { it.id }
+            fun byId(id: Int): Field? = BY_ID[id]
         }
     }
 
@@ -151,14 +173,14 @@ object FitPro {
         return sum.toByte()
     }
 
-    private fun section(fields: List<Field>): ByteArray {
-        if (fields.isEmpty()) return byteArrayOf(0)
-        val numBytes = (fields.maxOf { it.id } / 8) + 1
+    private fun section(fieldIds: List<Int>): ByteArray {
+        if (fieldIds.isEmpty()) return byteArrayOf(0)
+        val numBytes = (fieldIds.maxOrNull()!! / 8) + 1
         val out = ByteArray(1 + numBytes)
         out[0] = numBytes.toByte()
-        for (f in fields) {
-            val idx = 1 + (f.id / 8)
-            out[idx] = (out[idx].toInt() or (1 shl (f.id % 8))).toByte()
+        for (id in fieldIds) {
+            val idx = 1 + (id / 8)
+            out[idx] = (out[idx].toInt() or (1 shl (id % 8))).toByte()
         }
         return out
     }
@@ -172,9 +194,9 @@ object FitPro {
         val readFields = reads.sortedBy { it.id }
 
         val body = ArrayList<Byte>()
-        section(writeFields).forEach { body.add(it) }
+        section(writeFields.map { it.id }).forEach { body.add(it) }
         for (f in writeFields) f.encode(writes.getValue(f)).forEach { body.add(it) }
-        section(readFields).forEach { body.add(it) }
+        section(readFields.map { it.id }).forEach { body.add(it) }
 
         val length = body.size + 4
         require(length <= MAX_MSG) { "frame too long: $length" }
@@ -188,6 +210,89 @@ object FitPro {
         return frame
     }
 
+    /**
+     * Build a raw single-field read request for arbitrary [fieldId] (e.g. `KeyObject` = 7).
+     * Isolates experimental fields in their own frame ("One frame, one refusal").
+     */
+    fun readSingleRawFieldRequest(device: Byte, fieldId: Int): ByteArray {
+        require(fieldId in 0..255) { "invalid fieldId: $fieldId" }
+        val readSec = section(listOf(fieldId))
+        val body = ByteArray(1 + readSec.size)
+        body[0] = 0 // empty write section
+        readSec.copyInto(body, 1)
+        return command(device, Cmd.READ_WRITE_DATA, body)
+    }
+
+    class RawFieldReply(
+        val device: Byte,
+        val fieldId: Int,
+        val status: Int,
+        val payload: ByteArray,
+        val rawFrame: ByteArray,
+    ) {
+        val ok: Boolean get() = status == Status.DONE
+    }
+
+    /**
+     * Parse a raw single-field response without assuming payload size or filtering `0xFF`
+     * sentinels — essential for variable/struct payloads such as `KeyObject` (field 7).
+     */
+    fun parseSingleRawFieldReply(reply: ByteArray, fieldId: Int): RawFieldReply? {
+        if (reply.size < 5 || !isValid(reply)) return null
+        val len = reply[1].toInt() and 0xFF
+        if ((reply[2].toInt() and 0xFF) != Cmd.READ_WRITE_DATA) return null
+        val status = reply[3].toInt() and 0xFF
+        val data = if (status == Status.DONE && len > 5) reply.copyOfRange(4, len - 1) else ByteArray(0)
+        return RawFieldReply(reply[0], fieldId, status, data, reply.copyOf(len))
+    }
+
+    /** Decoded representation of an outbound `ReadWriteData` request frame. */
+    class DecodedReadWriteRequest(
+        val device: Byte,
+        val writes: Map<Field, Double>,
+        val unknownWriteFieldId: Int?,
+        val readFieldIds: List<Int>,
+    )
+
+    /**
+     * Decode an outbound `ReadWriteData (cmd=2)` request directly from raw bytes.
+     * Used by [SafetyFrameFirewall] and `FakeFitProBoard` to inspect/execute real wire frames.
+     */
+    fun decodeReadWriteRequest(frame: ByteArray): DecodedReadWriteRequest? {
+        if (!isValid(frame)) return null
+        val len = frame[1].toInt() and 0xFF
+        if ((frame[2].toInt() and 0xFF) != Cmd.READ_WRITE_DATA) return null
+        if (len < 6) return null
+
+        var off = 3
+        val wBytes = u8(frame, off); off += 1
+        if (off + wBytes > len - 1) return null
+        val writeIds = ArrayList<Int>()
+        for (bi in 0 until wBytes) {
+            val mask = u8(frame, off + bi)
+            for (bit in 0..7) if ((mask and (1 shl bit)) != 0) writeIds.add(bi * 8 + bit)
+        }
+        off += wBytes
+
+        val writes = LinkedHashMap<Field, Double>()
+        for (id in writeIds) {
+            val f = Field.byId(id) ?: return DecodedReadWriteRequest(frame[0], writes, id, emptyList())
+            if (off + f.size > len - 1) return null
+            writes[f] = f.decode(frame, off)
+            off += f.size
+        }
+
+        if (off >= len - 1) return null
+        val rBytes = u8(frame, off); off += 1
+        if (off + rBytes != len - 1) return null
+        val readIds = ArrayList<Int>()
+        for (bi in 0 until rBytes) {
+            val mask = u8(frame, off + bi)
+            for (bit in 0..7) if ((mask and (1 shl bit)) != 0) readIds.add(bi * 8 + bit)
+        }
+        return DecodedReadWriteRequest(frame[0], writes, null, readIds)
+    }
+
     fun command(device: Byte, cmd: Int, content: ByteArray = ByteArray(0)): ByteArray {
         val length = content.size + 4
         require(length <= MAX_MSG) { "frame too long: $length" }
@@ -196,6 +301,19 @@ object FitPro {
         frame[1] = length.toByte()
         frame[2] = cmd.toByte()
         content.copyInto(frame, 3)
+        frame[length - 1] = checksum(frame, length)
+        return frame
+    }
+
+    fun replyFrame(device: Byte, cmd: Int, status: Int, payload: ByteArray = ByteArray(0)): ByteArray {
+        val length = 4 + payload.size + 1
+        require(length <= MAX_MSG) { "reply too long: $length" }
+        val frame = ByteArray(length)
+        frame[0] = device
+        frame[1] = length.toByte()
+        frame[2] = cmd.toByte()
+        frame[3] = status.toByte()
+        payload.copyInto(frame, 4)
         frame[length - 1] = checksum(frame, length)
         return frame
     }
@@ -227,7 +345,7 @@ object FitPro {
     fun isSecurityBlock(reply: ByteArray): Boolean =
         reply.size >= 5 && isValid(reply) && (reply[3].toInt() and 0xFF) == Status.SECURITY_BLOCK
 
-    private fun putIntLe(b: ByteArray, off: Int, v: Int) {
+    internal fun putIntLe(b: ByteArray, off: Int, v: Int) {
         b[off] = (v and 0xFF).toByte()
         b[off + 1] = ((v ushr 8) and 0xFF).toByte()
         b[off + 2] = ((v ushr 16) and 0xFF).toByte()
@@ -269,9 +387,9 @@ object FitPro {
     }
 
     fun isValid(frame: ByteArray): Boolean {
-        if (frame.size < 4) return false
+        if (frame.size < 4 || frame.size > MAX_MSG) return false
         val len = frame[1].toInt() and 0xFF
-        if (len < 4 || len > frame.size) return false
+        if (len < 4 || len != frame.size) return false
         return frame[len - 1] == checksum(frame, len)
     }
 
@@ -304,6 +422,5 @@ object FitPro {
         return out
     }
 
-    fun hex(b: ByteArray, len: Int = b.size): String =
-        (0 until minOf(len, b.size)).joinToString(" ") { "%02X".format(Locale.US, b[it]) }
+    fun hex(b: ByteArray, len: Int = b.size): String = FitProTransport.hex(b, len)
 }

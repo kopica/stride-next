@@ -12,7 +12,7 @@ import kotlin.math.roundToLong
  * Kept 100% free of Android dependencies so every safety, button-precedence,
  * countdown, and speed-grid rule is unit-tested directly on the JVM.
  */
-object TreadmillLogic {
+internal object TreadmillLogic {
     const val KM_PER_MI = 1.60934
     const val HALF_MPH_KPH = KM_PER_MI * 0.5
 
@@ -26,24 +26,14 @@ object TreadmillLogic {
     const val STEP_TOLERANCE = 0.12
 
     object Session {
-        const val WELCOME = 0
-        const val WARMUP = 1
-        const val ACTIVE = 2
-        const val PAUSED = 3
-        const val COOLDOWN = 4
-        const val SUMMARY = 5
-
-        fun name(v: Int): String = when (v) {
-            WELCOME -> "welcome"
-            WARMUP -> "warmup"
-            ACTIVE -> "running"
-            PAUSED -> "paused"
-            COOLDOWN -> "cooldown"
-            SUMMARY -> "summary"
-            else -> "unknown"
-        }
-
-        fun isMoving(v: Int): Boolean = v == WARMUP || v == ACTIVE || v == COOLDOWN
+        const val WELCOME = EngineSession.WELCOME
+        const val WARMUP = EngineSession.WARMUP
+        const val ACTIVE = EngineSession.ACTIVE
+        const val PAUSED = EngineSession.PAUSED
+        const val COOLDOWN = EngineSession.COOLDOWN
+        const val SUMMARY = EngineSession.SUMMARY
+        fun name(v: Int): String = EngineSession.name(v)
+        fun isMoving(v: Int): Boolean = EngineSession.isMoving(v)
     }
 
     enum class Countdown { NONE, START, RESUME }
@@ -73,11 +63,8 @@ object TreadmillLogic {
         val warmupKph: Double
         val minKph: Double
         val maxKph: Double
-        val stopDecelRate: Double
-        val stopEaseAboveKph: Double
 
         fun queueWrite(w: Map<FitPro.Field, Double>?)
-        fun beginWindDown(rate: Double, floor: Double, why: String): Boolean
         fun abortStart(why: String)
         fun normalizeKph(kph: Double): Double = normalizeBoardKph(kph)
         fun log(msg: String) {}
@@ -176,6 +163,13 @@ object TreadmillLogic {
         return true
     }
 
+    /**
+     * Transition immediately into `PAUSED`.
+     *
+     * Per `SAFETY.md`, user STOP (both physical and screen) is exempt from software wind-down:
+     * screen STOP sends `{WORKOUT_MODE: PAUSE}` immediately (0 ms, without `KPH: 0`) so the
+     * FitPro motor controller engages its own hardware braking ramp with zero software latency.
+     */
     fun enterPaused(v: Vars, fromBoard: Boolean, reason: String, nowMs: Long) {
         if (v.countdown == Countdown.START) {
             v.abortStart("$reason during start countdown")
@@ -198,13 +192,6 @@ object TreadmillLogic {
             v.log("resume: cancelled during countdown ($reason)")
             return
         }
-        if (!fromBoard && v.session == Session.PAUSED && v.stopping) {
-            v.stopping = false
-            v.targetKph = 0.0
-            v.queueWrite(mapOf(FitPro.Field.WORKOUT_MODE to FitPro.Mode.PAUSE.toDouble()))
-            v.log("stop pressed again — stopping the belt outright")
-            return
-        }
         val wasPending = startPending(v)
         v.wantBoardRunning = false
         v.startFrame = null
@@ -213,17 +200,16 @@ object TreadmillLogic {
             v.session = Session.PAUSED
             v.phaseEndsAt = 0L
         }
-        if (v.targetKph > 0.0) v.pausedKph = v.targetKph
+        val selectedBeforeStop = if (v.rampTo > 0.0) v.rampTo else v.targetKph
+        if (selectedBeforeStop > 0.0) v.pausedKph = selectedBeforeStop
         v.rampTo = 0.0
         v.rampReason = ""
+        v.stopping = false
+        v.targetKph = 0.0
         if (fromBoard) {
-            v.stopping = false
-            v.targetKph = 0.0
             v.queueWrite(null)
             return
         }
-        if (v.beginWindDown(v.stopDecelRate, v.stopEaseAboveKph, reason)) return
-        v.targetKph = 0.0
         v.queueWrite(mapOf(FitPro.Field.WORKOUT_MODE to FitPro.Mode.PAUSE.toDouble()))
     }
 
