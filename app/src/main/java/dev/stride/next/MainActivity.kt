@@ -64,6 +64,42 @@ class MainActivity : Activity() {
         )
     }
 
+    /** « Test développeur » — observer-only physical test bench (never commands the engine). */
+    private val labLazy = lazy {
+        val base = getExternalFilesDir("lab") ?: java.io.File(filesDir, "lab")
+        base.mkdirs()
+        PhysicalLab(base, recorder, labBuildInfo())
+    }
+    private val lab by labLazy
+
+    /** Scenario ids requested by `tools/lab/lab-run.sh` via `am start --es lab S1,S2`. */
+    @Volatile private var labAutostart = ""
+
+    private fun labBuildInfo(): JSONObject = JSONObject()
+        .put("version", BuildConfig.VERSION_NAME)
+        .put("build", BuildConfig.VERSION_CODE)
+        .put("commit", BuildConfig.GIT_COMMIT)
+        .put("dirty", BuildConfig.GIT_DIRTY)
+        .put("engineHash", BuildConfig.ENGINE_HASH)
+        .put("debug", BuildConfig.DEBUG)
+        .put("android", Build.VERSION.RELEASE)
+
+    private fun captureLabIntent(i: Intent?) {
+        val req = i?.getStringExtra("lab")?.trim().orEmpty()
+        if (req.isNotEmpty()) {
+            labAutostart = req.replace(Regex("[^A-Za-z0-9_,*-]"), "").take(200)
+            Log.e(TAG, "LAB autostart requested: $labAutostart")
+        }
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        captureLabIntent(intent)
+        if (labAutostart.isNotEmpty() && ::web.isInitialized) {
+            web.evaluateJavascript("window.STRIDE_LAB && window.STRIDE_LAB.autostart()", null)
+        }
+    }
+
     private val engine: TreadmillController by lazy {
         TreadmillEngine(
             rawTransport = usbTransport,
@@ -105,6 +141,7 @@ class MainActivity : Activity() {
         installCrashRecorderHook()
 
         walker = cfg.defaultWalker()
+        captureLabIntent(intent)
         applyBrightness()
 
         web = WebView(this).apply {
@@ -198,6 +235,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (labLazy.isInitialized()) try { lab.shutdown() } catch (_: Throwable) {}
         engine.stop()
         strap.disconnect()
         try { unregisterReceiver(permissionReceiver) } catch (_: IllegalArgumentException) {}
@@ -361,6 +399,22 @@ class MainActivity : Activity() {
                 .put("android", Build.VERSION.RELEASE)
                 .toString()
         }
+
+        // --- « Test développeur » (observer only: markers, traces, reports — no engine calls) ---
+        @JavascriptInterface fun labScenarios(): String = try {
+            assets.open("lab/scenarios.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } catch (e: Exception) {
+            Log.e(TAG, "LAB: cannot read scenarios.json: ${e.message}")
+            "{\"scenarios\":[]}"
+        }
+        @JavascriptInterface fun labBuild(): String = labBuildInfo().put("maxTestKph", PhysicalLab.MAX_TEST_KPH).toString()
+        @JavascriptInterface fun labAutostart(): String = labAutostart.also { labAutostart = "" }
+        @JavascriptInterface fun labStartRun(ids: String): String = lab.startRun(ids, cfg.language())
+        @JavascriptInterface fun labBegin(id: String) = lab.beginScenario(id)
+        @JavascriptInterface fun labMark(text: String) = lab.mark(text)
+        @JavascriptInterface fun labEnd(id: String, resultJson: String) = lab.endScenario(id, resultJson)
+        @JavascriptInterface fun labFinish(summaryJson: String): String = lab.finishRun(summaryJson)
+        @JavascriptInterface fun labReports(): String = lab.listReports()
 
         @JavascriptInterface fun dim(on: Boolean) {
             runOnUiThread {

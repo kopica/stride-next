@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "always": ["S2", "S6"],
+  "all": ["S1", "S2", "S3", "S4", "S5", "S6"],
+  "rules": [
+    {
+      "name": "KeyObject / pre-start countdown STOP",
+      "files": ["KeyObjectProbe.kt"],
+      "patterns": ["KeyObject", "probeKeyObject", "Countdown", "abortStart", "startPending"],
+      "scenarios": ["S1"]
+    },
+    {
+      "name": "Pause / immediate STOP / wind-down",
+      "files": ["SafetyFrameFirewall.kt"],
+      "patterns": ["enterPaused", "WORKOUT_MODE", "PAUSE", "stopping", "windDown"],
+      "scenarios": ["S2", "S5"]
+    },
+    {
+      "name": "Resume speed & ramp / Read-Then-Write",
+      "files": ["TreadmillLogic.kt"],
+      "patterns": ["rampTo", "rampStep", "pausedKph", "resumeTarget", "lastExpectedBoardKph", "RAMP_ECHO_TOLERANCE", "selectedSpeedKph"],
+      "scenarios": ["S3", "S4"]
+    },
+    {
+      "name": "RESULTS recovery & session restart",
+      "files": ["TreadmillEngine.kt"],
+      "patterns": ["RESULTS", "forcedResultsForRestart", "WRITE_TRIES", "startWorkout", "odometer", "armBaseline"],
+      "scenarios": ["S5"]
+    },
+    {
+      "name": "Safety key (DMK) & firewall",
+      "files": ["SafetyFrameFirewall.kt"],
+      "patterns": ["dmk", "dmkLatched", "ackSafetyKey", "Mode.DMK"],
+      "scenarios": ["S6"]
+    },
+    {
+      "name": "Protocol / FitPro framing (full regression)",
+      "files": ["FitPro.kt", "FitProTransport.kt"],
+      "patterns": ["readWrite", "isValid", "unlockWithRetries", "SecurityBlock"],
+      "scenarios": ["S1", "S2", "S3", "S4", "S5", "S6"]
+    }
+  ]
+}

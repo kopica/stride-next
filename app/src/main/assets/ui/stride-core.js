@@ -319,6 +319,15 @@
       hrStatus: function () { return JSON.stringify({ available: true, scanning: false, connected: false, bpm: 0, battery: -1, name: '', address: '' }); },
       boardLimits: function () { return JSON.stringify({ minGrade: -2, maxGrade: 10, minKph: 1.0, maxKph: 19.31 }); },
       about: function () { return JSON.stringify({ version: '1.0.0', build: 1, board: 'FitPro · device 0x04', android: '7.0' }); },
+      labScenarios: function () { return '{"scenarios":[]}'; },
+      labBuild: function () { return JSON.stringify({ version: '1.0.0', build: 1, commit: 'stub', dirty: false, engineHash: 'stub', debug: true, maxTestKph: 16 }); },
+      labAutostart: function () { return ''; },
+      labStartRun: function () { return 'stub-run'; },
+      labBegin: function () {},
+      labMark: function () {},
+      labEnd: function () {},
+      labFinish: function () { return ''; },
+      labReports: function () { return '[]'; },
       dim: function () {}
     };
     return true;

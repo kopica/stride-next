@@ -497,6 +497,7 @@ button.muted{opacity:.4}
 <script src="stride-i18n.js"></script>
 <script src="stride-core.js"></script>
 <script src="stride-settings.js"></script>
+<script src="stride-lab.js"></script>
 <script>
 (function () {
   'use strict';
@@ -719,6 +720,7 @@ button.muted{opacity:.4}
     try { sleepMin = Number(JSON.parse(Stride.settingsJson()).sleep_min); } catch (e) {}
     if (!sleepMin || sleepMin <= 0) return;
     var restful = shownMode === 'welcome' || shownMode === 'summary' || shownMode === null;
+    if (window.STRIDE_LAB && window.STRIDE_LAB.active()) return;
     if (!asleep && restful && Date.now() - lastTouch > sleepMin * 60000) {
       asleep = true;
       $('sleep').classList.add('show');
@@ -737,6 +739,7 @@ button.muted{opacity:.4}
 
   window.render = function (s) {
     lastSnap = s;
+    if (window.STRIDE_LAB) window.STRIDE_LAB.onState(s);
     var whoKey = s.who || '__guest__';
     if (whoKey !== seededWalker) {
       seededWalker = whoKey;

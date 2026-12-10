@@ -1,6 +1,9 @@
 .gradle/
 build/
 app/build/
+engine/build/
+lab-reports/
 local.properties
 *.iml
 .idea/
+__pycache__/

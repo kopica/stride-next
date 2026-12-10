@@ -86,6 +86,7 @@
       ['hr',     t('nav_hr')],
       ['deck',   t('nav_deck')],
       ['screen', t('nav_screen')],
+      ['lab',    (global.STRIDE_LAB && global.STRIDE_LAB.navLabel) ? global.STRIDE_LAB.navLabel() : 'Test développeur'],
       ['about',  t('nav_about')]
     ];
     var nav = document.getElementById('sxNav');
@@ -420,6 +421,7 @@
     }
     else if (activeTab === 'deck') renderDeck(box, c);
     else if (activeTab === 'screen') renderScreen(box, c);
+    else if (activeTab === 'lab' && global.STRIDE_LAB) global.STRIDE_LAB.renderSettings(box);
     else renderAbout(box);
   }
 
