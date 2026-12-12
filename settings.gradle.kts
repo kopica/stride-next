@@ -5,4 +5,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "StrideNext"
-include(":engine", ":app")
+include(":engine", ":core-android", ":app")
