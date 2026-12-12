@@ -2,12 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
           xmlns:tools="http://schemas.android.com/tools">
 
-    <uses-feature android:name="android.hardware.usb.host" android:required="true" />
+    <!-- USB host feature & background sibling release permission are automatically
+         provided by :core-android (TreadmillBox). :app only declares UI-level BLE. -->
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
-
-    <!-- Allows STRIDE Next to cleanly stop a sleeping background instance of
-         dev.stride.hud before claiming the USB FitPro interface and BLE strap. -->
-    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
 
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
@@ -25,7 +22,8 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:screenOrientation="landscape"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|keyboardHidden|locale|layoutDirection"
             android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

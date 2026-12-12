@@ -24,9 +24,13 @@ import java.util.UUID
 /**
  * Standard BLE Heart Rate Service (`0x180D` / `0x2A37`) chest-strap manager.
  */
-class HeartRate(private val context: Context) {
+class HeartRate(
+    private val context: Context,
+    var onBpmChanged: ((Int) -> Unit)? = null,
+) {
 
     companion object {
+        private const val TAG = "StrideNext"
         val SERVICE: UUID = UUID.fromString("0000180d-0000-1000-8000-00805f9b34fb")
         val MEASUREMENT: UUID = UUID.fromString("00002a37-0000-1000-8000-00805f9b34fb")
         val BATTERY_SERVICE: UUID = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
@@ -79,7 +83,7 @@ class HeartRate(private val context: Context) {
         try {
             scanner.startScan(listOf(filter), settings, scanCallback)
         } catch (e: SecurityException) {
-            Log.w(UsbFitProTransport.TAG, "hr: no scan permission (${e.message})")
+            Log.w(TAG, "hr: no scan permission (${e.message})")
             scanning = false
             return
         }
@@ -108,7 +112,7 @@ class HeartRate(private val context: Context) {
         }
 
         override fun onScanFailed(code: Int) {
-            Log.w(UsbFitProTransport.TAG, "hr: scan failed ($code)")
+            Log.w(TAG, "hr: scan failed ($code)")
             scanning = false
         }
     }
@@ -142,7 +146,7 @@ class HeartRate(private val context: Context) {
             return
         }
         seeking = true
-        Log.i(UsbFitProTransport.TAG, "hr: looking for $address")
+        Log.i(TAG, "hr: looking for $address")
 
         handler.postDelayed({
             if (!seeking) return@postDelayed
@@ -213,6 +217,7 @@ class HeartRate(private val context: Context) {
         connected = false
         lastBpm = 0
         battery = -1
+        onBpmChanged?.invoke(0)
     }
 
     @SuppressLint("MissingPermission")
@@ -234,6 +239,7 @@ class HeartRate(private val context: Context) {
                 return
             }
             lastBpm = 0
+            onBpmChanged?.invoke(0)
             if (wanted.isBlank()) return
             try { g.close() } catch (_: SecurityException) {}
             gatt = null
@@ -293,8 +299,9 @@ class HeartRate(private val context: Context) {
             data[1].toInt() and 0xFF
         }
         if (bpm <= 0 || bpm > 250) return
-        if (lastBpm == 0) Log.i(UsbFitProTransport.TAG, "hr: reading $bpm bpm")
+        if (lastBpm == 0) Log.i(TAG, "hr: reading $bpm bpm")
         lastBpm = bpm
         lastAt = SystemClock.elapsedRealtime()
+        onBpmChanged?.invoke(bpm)
     }
 }

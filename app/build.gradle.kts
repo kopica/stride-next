@@ -68,6 +68,6 @@ tasks.matching { it.name == "preBuild" }.configureEach {
 }
 
 dependencies {
-    implementation(project(":engine"))
+    implementation(project(":core-android"))
     testImplementation("junit:junit:4.13.2")
 }

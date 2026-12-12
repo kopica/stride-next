@@ -3,7 +3,7 @@ package dev.stride.next
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
-import dev.stride.next.engine.FlightRecorder
+import dev.stride.next.core.TreadmillBox
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -15,7 +15,7 @@ import java.util.Locale
  * « Test développeur » — guided physical test bench recorder.
  *
  * Strictly an OBSERVER: it never talks to the engine or the FitPro board. It only
- *  1. drops `lab` markers into the shared [FlightRecorder] (as `CMD` events),
+ *  1. drops `lab` markers into [TreadmillBox] black-box recorder,
  *  2. streams every black-box event recorded during a scenario into `<run>/<scenario>.jsonl`
  *     (incremental flush every [FLUSH_MS], so the 3 000-event RAM ring can never overflow
  *     a long scenario),
@@ -26,9 +26,9 @@ import java.util.Locale
  */
 class PhysicalLab(
     private val baseDir: File,
-    private val recorder: FlightRecorder,
+    private val box: TreadmillBox,
     private val buildInfo: JSONObject,
-    private val tag: String = UsbFitProTransport.TAG,
+    private val tag: String = "StrideNext",
 ) {
     companion object {
         const val FLUSH_MS = 15_000L
@@ -60,7 +60,7 @@ class PhysicalLab(
     private fun safeId(s: String) = s.replace(Regex("[^A-Za-z0-9_-]"), "_").take(32).ifEmpty { "X" }
 
     fun mark(text: String) {
-        recorder.recordCommand(mono(), wall(), "lab", text.take(200))
+        box.recordMarker("lab", text.take(200))
     }
 
     /** Starts a new run and returns its id (folder name). */
@@ -96,7 +96,7 @@ class PhysicalLab(
             scenarioStartWall = wall()
             eventsWritten = 0
             // Include the ~10 s of black-box context that preceded the scenario start.
-            val snap = recorder.snapshot()
+            val snap = box.flightSnapshot()
             val lastEv = snap.lastOrNull()
             val ctxFrom = lastEv?.monoMs?.minus(10_000L) ?: 0L
             lastSeq = snap.firstOrNull { it.monoMs >= ctxFrom }?.seq?.minus(1) ?: (lastEv?.seq ?: 0L)
@@ -112,7 +112,7 @@ class PhysicalLab(
 
     private fun flushScenarioLocked() {
         val f = scenarioFile ?: return
-        val fresh = recorder.snapshot().filter { it.seq > lastSeq }
+        val fresh = box.flightSnapshot().filter { it.seq > lastSeq }
         if (fresh.isEmpty()) return
         if (fresh.first().seq > lastSeq + 1 && lastSeq > 0) {
             Log.e(tag, "LAB: black-box ring overflow — lost ${fresh.first().seq - lastSeq - 1} events")
