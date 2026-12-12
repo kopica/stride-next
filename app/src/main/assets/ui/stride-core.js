@@ -272,7 +272,7 @@
   function stub() {
     if (global.Stride && global.Stride.pause) return false;
     var store = {
-      people: [{ id: 'paulo', name: 'Paulo', speed_unit: 'kph' }],
+      people: [{ id: 'alex', name: 'Alex', speed_unit: 'kph' }],
       default_walker: '',
       allow_guest: true,
       language: 'fr',

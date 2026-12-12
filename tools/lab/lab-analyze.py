@@ -493,11 +493,57 @@ ANALYZERS = {
 }
 
 
-def analyze_run(run_dir: Path, export_failed_dir: Path | None = None) -> tuple[dict[str, Any], str]:
+MD_LABELS: dict[str, dict[str, str]] = {
+    "en": {
+        "title": "Physical Lab Analysis",
+        "overall": "Overall verdict",
+        "commit": "Commit",
+        "engine_hash": "Engine hash",
+        "version": "Version",
+        "col_scenario": "Scenario",
+        "col_verdict": "Verdict",
+        "col_offline": "Frames (offline)",
+        "col_live": "Live",
+        "col_user": "User check",
+        "col_events": "Events",
+        "col_firewall": "Firewall",
+        "incidents": "Incidents",
+        "exported": "Exported trace for `TraceReplayTest`",
+        "sep": ":",
+    },
+    "fr": {
+        "title": "Analyse « Test développeur »",
+        "overall": "Verdict global",
+        "commit": "Commit",
+        "engine_hash": "Engine hash",
+        "version": "Version",
+        "col_scenario": "Scénario",
+        "col_verdict": "Verdict",
+        "col_offline": "Trames (offline)",
+        "col_live": "En direct",
+        "col_user": "Ton avis",
+        "col_events": "Événements",
+        "col_firewall": "Pare-feu",
+        "incidents": "Incidents",
+        "exported": "Trace exportée pour `TraceReplayTest`",
+        "sep": " :",
+    },
+}
+
+
+def analyze_run(
+    run_dir: Path,
+    export_failed_dir: Path | None = None,
+    lang: str | None = None,
+) -> tuple[dict[str, Any], str]:
     report_path = run_dir / "report.json"
     report = json.loads(report_path.read_text(encoding="utf-8"))
     build = report.get("build", {})
     scenarios = report.get("scenarios", [])
+    resolved_lang = lang if lang in MD_LABELS else (
+        report.get("language") if report.get("language") in MD_LABELS else "en"
+    )
+    lbl = MD_LABELS[resolved_lang]
 
     out_scenarios = []
     overall_ok = True
@@ -573,15 +619,16 @@ def analyze_run(run_dir: Path, export_failed_dir: Path | None = None) -> tuple[d
         "scenarios": out_scenarios,
     }
 
+    sep = lbl["sep"]
     lines = [
-        f"# Analyse « Test développeur » — `{result['runId']}`",
+        f"# {lbl['title']} — `{result['runId']}`",
         "",
-        f"- **Verdict global** : **{overall}**",
-        f"- **Commit** : `{build.get('commit', '?')}`" + (" *(dirty)*" if build.get("dirty") else ""),
-        f"- **Engine hash** : `{build.get('engineHash', '?')}`",
-        f"- **Version** : `v{build.get('version', '?')} (build {build.get('build', '?')})` · Android {build.get('android', '?')}",
+        f"- **{lbl['overall']}**{sep} **{overall}**",
+        f"- **{lbl['commit']}**{sep} `{build.get('commit', '?')}`" + (" *(dirty)*" if build.get("dirty") else ""),
+        f"- **{lbl['engine_hash']}**{sep} `{build.get('engineHash', '?')}`",
+        f"- **{lbl['version']}**{sep} `v{build.get('version', '?')} (build {build.get('build', '?')})` · Android {build.get('android', '?')}",
         "",
-        "| Scénario | Verdict | Trames (offline) | En direct | Ton avis | Événements | Pare-feu |",
+        f"| {lbl['col_scenario']} | {lbl['col_verdict']} | {lbl['col_offline']} | {lbl['col_live']} | {lbl['col_user']} | {lbl['col_events']} | {lbl['col_firewall']} |",
         "|---|---|---|---|---|---|---|",
     ]
     for s in out_scenarios:
@@ -593,11 +640,11 @@ def analyze_run(run_dir: Path, export_failed_dir: Path | None = None) -> tuple[d
         lines.append(f"## {s['id']} — {s['verdict']}")
         for c in s["checks"]:
             mark = "PASS" if c["ok"] else "FAIL"
-            lines.append(f"- `[{mark}]` **{c['name']}** : {c['detail']}")
+            lines.append(f"- `[{mark}]` **{c['name']}**{sep} {c['detail']}")
         if s["incidents"]:
-            lines.append(f"- Incidents : {', '.join(s['incidents'])}")
+            lines.append(f"- {lbl['incidents']}{sep} {', '.join(s['incidents'])}")
         if s["exportedTrace"]:
-            lines.append(f"- Trace exportée pour `TraceReplayTest` : `{s['exportedTrace']}`")
+            lines.append(f"- {lbl['exported']}{sep} `{s['exportedTrace']}`")
         lines.append("")
 
     md = "\n".join(lines)
@@ -658,6 +705,8 @@ def main() -> int:
     ap.add_argument("--select-scenarios", nargs="?", const="", default=None,
                     help="Print impacted scenario CSV compared to git ref (or latest engine-validated-* tag)")
     ap.add_argument("--repo", default=".", help="Path to strideNext repo root")
+    ap.add_argument("--lang", choices=["en", "fr"], default=None,
+                    help="Markdown report language (defaults to report.json language, or 'en')")
     args = ap.parse_args()
 
     if args.select_scenarios is not None:
@@ -670,7 +719,7 @@ def main() -> int:
 
     run_dir = Path(args.run_dir).resolve()
     export_dir = Path(args.export_failed).resolve() if args.export_failed else None
-    result, md = analyze_run(run_dir, export_failed_dir=export_dir)
+    result, md = analyze_run(run_dir, export_failed_dir=export_dir, lang=args.lang)
     print(md)
     return 0 if result["overall"] == "PASS" else (2 if result["overall"] == "REVIEW" else 1)
 

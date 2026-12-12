@@ -1,0 +1,59 @@
+STRIDE Next
+Derivative work based on STRIDE (https://github.com/keranm/strideApp)
+
+Original Work:
+STRIDE
+Copyright 2026 The Idea Works — https://theidea.works
+
+This product includes software developed as part of the STRIDE project,
+licensed under the Apache License, Version 2.0. You may obtain a copy of the
+License at:
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+See LICENSE for the full text.
+
+
+================================================================================
+Modifications in STRIDE Next
+================================================================================
+
+STRIDE Next is a hardened architectural derivative of STRIDE that isolates and
+seals the FitPro motor control engine behind a cryptographic build lock
+(core.lock) so user-interface changes cannot introduce motor regressions:
+
+- Extracted a pure-JVM `:engine` module (`dev.stride.next.engine`) with
+  `SafetyFrameFirewall`, `FlightRecorder`, `KeyObject(7)` physical STOP
+  detection, Read-Then-Write ramps, immediate (0 ms) screen STOP, capped
+  warmup/post-DMK speed (6.0 km/h), and JVM hardware-simulator / fuzzer tests.
+- Extracted `:core-android` (`TreadmillBox` and `SimulatedTreadmillBox`) for
+  USB HID lifecycle, crash black-box persistence, and conflated UI isolation.
+- Added a bilingual (EN/FR) guided physical test bench (`PhysicalLab` +
+  `tools/lab/`) for hardware-in-the-loop verification against real FitPro boards.
+
+
+================================================================================
+Third-party components
+================================================================================
+
+Gradle Wrapper — gradle/wrapper/gradle-wrapper.jar
+--------------------------------------------------------------------------------
+Checked into this repository so a clone can build without first installing
+Gradle. Part of the Gradle build tool, copyright Gradle Inc., licensed under
+the Apache License, Version 2.0. It is build tooling and forms no part of the
+application installed on a treadmill.
+
+
+================================================================================
+What is not here
+================================================================================
+
+Nothing in this repository is derived from, or contains, iFit, ProForm, or
+NordicTrack software. The FitPro wire-protocol implementation records the
+observed behaviour of a USB HID link — what bytes were sent and what came
+back — and was written from that observation. No decompiled or disassembled
+vendor code is included, and none is required to build or run any of this.
+
+The treadmill, its firmware and its trademarks belong to their owners. This
+project is not affiliated with, endorsed by, or supported by iFit Health &
+Fitness Inc., ProForm, NordicTrack, or any of their subsidiaries.

@@ -10,7 +10,7 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 PKG="dev.stride.next"
 REMOTE_LAB="/sdcard/Android/data/${PKG}/files/lab"
 LOCAL_OUT="${REPO}/lab-reports"
-DEV="${STRIDE_DEVICE:-192.168.10.46:5555}"
+DEV="${STRIDE_DEVICE:-}"
 
 MODE="auto"       # auto | all | explicit
 SCENARIOS=""
@@ -25,7 +25,7 @@ Usage: $(basename "$0") [options]
   --all                   Run all 6 scenarios (S1..S6)
   --scenarios S1,S2,...   Run specific scenarios
   --since <git-ref>       Auto-select scenarios from git diff vs <git-ref>
-  --device <host:port>    ADB target (default: ${DEV})
+  --device <host:port>    ADB target (or set STRIDE_DEVICE=<console-ip>:5555)
   --build-only            Only select scenarios and build APK (no ADB)
   --pull-only [runId]     Pull & analyze existing report ('latest' by default)
   --export-failed         Copy failing traces to engine/src/test/resources/traces
@@ -47,6 +47,10 @@ while [ $# -gt 0 ]; do
 done
 
 ensure_adb() {
+  if [ -z "$DEV" ]; then
+    echo "FAILED: no ADB device specified. Set STRIDE_DEVICE=<console-ip>:5555 or pass --device <host:port>." >&2
+    exit 1
+  fi
   adb connect "$DEV" >/dev/null 2>&1 || true
   if ! adb -s "$DEV" get-state >/dev/null 2>&1; then
     echo "FAILED: ADB device $DEV is not reachable." >&2
