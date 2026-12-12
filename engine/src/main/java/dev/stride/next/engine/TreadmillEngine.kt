@@ -289,6 +289,8 @@ class TreadmillEngine(
 
         override fun queueWrite(w: Map<FitPro.Field, Double>?) = this@TreadmillEngine.queueWrite(w)
         override fun abortStart(why: String) = this@TreadmillEngine.abortStartLocked(why)
+        override fun finishFromBoard(reason: String, nowMs: Long) =
+            this@TreadmillEngine.finishFromBoardLocked(reason, nowMs)
         override fun log(msg: String) { logger.info(msg) }
     }
 
@@ -438,9 +440,9 @@ class TreadmillEngine(
             if (!Session.isMoving(session) || dmk) return@runCommand
             rampTo = 0.0
             rampReason = ""
-            var next = TreadmillLogic.stepHalfMph(targetKph, delta)
-            next = if (next < minKph) (if (delta > 0) minKph else 0.0) else next
-            targetKph = next.coerceIn(0.0, maxKph)
+            val next = TreadmillLogic.stepHalfMph(targetKph, delta).coerceIn(minKph, maxKph)
+            if (abs(next - targetKph) < 1e-6) return@runCommand
+            targetKph = next
             queueWrite(mapOf(FitPro.Field.KPH to targetKph))
         }
     }
@@ -455,7 +457,7 @@ class TreadmillEngine(
             if (!Session.isMoving(session) || dmk) return@runCommand
             rampTo = 0.0
             rampReason = ""
-            targetKph = if (kph < minKph) 0.0 else kph.coerceIn(0.0, maxKph)
+            targetKph = kph.coerceIn(minKph, maxKph)
             queueWrite(mapOf(FitPro.Field.KPH to targetKph))
         }
     }
@@ -588,6 +590,30 @@ class TreadmillEngine(
         targetKph = 0.0
         parkDeckAndFanLocked()
         queueWrite(mapOf(FitPro.Field.WORKOUT_MODE to FitPro.Mode.PAUSE.toDouble()))
+    }
+
+    private fun finishFromBoardLocked(reason: String, nowMs: Long) {
+        stopAskedAt = nowMs
+        countdown = Countdown.NONE
+        countdownBoardMoving = false
+        wantBoardRunning = false
+        startFrame = null
+        startStepWrite = null
+        forcedResultsForRestart = false
+        stopping = false
+        session = Session.SUMMARY
+        phaseEndsAt = 0L
+        rampTo = 0.0
+        rampReason = ""
+        pausedKph = 0.0
+        targetKph = 0.0
+        lastExpectedBoardKph = null
+        parkDeckAndFanLocked()
+        if (lastBoardMode == FitPro.Mode.RESULTS) {
+            queueWrite(null)
+            idleAfterResults = true
+        }
+        logger.info("workout finished from board — $reason")
     }
 
     private fun parkDeckAndFanLocked() {
@@ -1130,7 +1156,7 @@ class TreadmillEngine(
             if (writeEpoch == epochAtSend) {
                 when {
                     sentKph != null -> lastExpectedBoardKph = sentKph
-                    sentModeChange -> v[FitPro.Field.KPH]?.let { lastExpectedBoardKph = it }
+                    sentModeChange -> lastExpectedBoardKph = v[FitPro.Field.KPH]?.takeIf { it > 0.0 }
                 }
             }
 
@@ -1204,6 +1230,12 @@ class TreadmillEngine(
             if (writeEpoch == epochBeforeRead && rampTo > 0.0 &&
                 Session.isMoving(session) && !dmk && !dmkLatched &&
                 !TreadmillLogic.startPending(logicVars) && pendingWrite == null) {
+                if (expectedKph == null && targetKph < minKph) {
+                    val bk = v[FitPro.Field.KPH] ?: 0.0
+                    if (bk >= minKph) {
+                        targetKph = bk.coerceIn(minKph, maxKph)
+                    }
+                }
                 rampWrite = rampStepLocked()
                 if (rampWrite != null) {
                     steppedKph = targetKph

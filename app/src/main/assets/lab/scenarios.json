@@ -5,16 +5,15 @@
     {
       "id": "S1",
       "title": { "fr": "STOP console pendant le décompte 3‑2‑1", "en": "Console STOP during the 3‑2‑1 countdown" },
+      "goal": { "fr": "Vérifier qu'un appui sur STOP de la console physique pendant le décompte 3‑2‑1 annule le démarrage sans faire bouger la courroie.", "en": "Verify that pressing physical console STOP during the 3‑2‑1 countdown cancels start without moving the belt." },
       "minutes": 1,
       "steps": [
-        { "id": "brief", "kind": "info",
-          "say": { "fr": "Au prochain décompte 3‑2‑1, appuie IMMÉDIATEMENT sur STOP de la CONSOLE (bouton physique).", "en": "At the next 3‑2‑1 countdown, press the CONSOLE STOP button (physical) IMMEDIATELY." } },
         { "id": "start", "kind": "wait", "timeoutSec": 180,
-          "say": { "fr": "Choisis ton profil pour démarrer une séance…", "en": "Pick your profile to start a workout…" },
+          "say": { "fr": "Choisis ton profil, puis appuie IMMÉDIATEMENT sur STOP de la CONSOLE dès le décompte 3‑2‑1…", "en": "Pick your profile, then press the CONSOLE STOP IMMEDIATELY as soon as the 3‑2‑1 countdown starts…" },
           "until": { "any": [ { "f": "awaitingStart", "eq": true }, { "f": "startIn", "gt": 0 } ] } },
         { "id": "stop", "kind": "wait", "timeoutSec": 6,
           "say": { "fr": "STOP CONSOLE MAINTENANT !", "en": "CONSOLE STOP NOW!" },
-          "until": { "f": "mode", "eq": "paused" },
+          "until": { "all": [ { "f": "awaitingStart", "eq": false }, { "f": "mode", "in": ["welcome", "paused"] } ] },
           "guard": { "f": "speed", "gt": 0.3 },
           "check": { "fr": "Décompte annulé avant tout démarrage", "en": "Countdown cancelled before any belt start" } },
         { "id": "still", "kind": "hold", "holdSec": 4,
@@ -26,16 +25,17 @@
     },
     {
       "id": "S2",
-      "title": { "fr": "STOP écran à 8 mph", "en": "Screen STOP at 8 mph" },
+      "title": { "fr": "STOP écran à 6 mph", "en": "Screen STOP at 6 mph" },
+      "goal": { "fr": "Vérifier que STOP à l'écran freine le tapis immédiatement depuis 6 mph (9,7 km/h), sans paliers ni reprise fantôme.", "en": "Verify that screen STOP brakes immediately from 6 mph (9.7 km/h), without stepped deceleration or ghost resume." },
       "minutes": 2,
       "steps": [
         { "id": "start", "kind": "wait", "timeoutSec": 240,
           "say": { "fr": "Démarre une séance puis appuie sur PASSER l'échauffement.", "en": "Start a workout, then press SKIP warm-up." },
           "until": { "all": [ { "f": "mode", "eq": "running" }, { "f": "awaitingStart", "eq": false }, { "f": "ramping", "eq": "" } ] } },
-        { "id": "speed", "kind": "action", "action": { "call": "setSpeedMph", "mph": 8 },
-          "say": { "fr": "Le banc va régler 8 mph (12,9 km/h). Tiens-toi prêt puis appuie sur EXÉCUTER.", "en": "The bench will set 8 mph (12.9 km/h). Get ready, then press RUN." } },
-        { "id": "reach", "kind": "hold", "holdSec": 12,
-          "say": { "fr": "Laisse la courroie atteindre 8 mph…", "en": "Let the belt reach 8 mph…" },
+        { "id": "speed", "kind": "action", "action": { "call": "setSpeedMph", "mph": 6 },
+          "say": { "fr": "Le banc va régler 6 mph (9,7 km/h). Tiens-toi prêt puis appuie sur EXÉCUTER.", "en": "The bench will set 6 mph (9.7 km/h). Get ready, then press RUN." } },
+        { "id": "reach", "kind": "hold", "holdSec": 10,
+          "say": { "fr": "Laisse la courroie atteindre 6 mph…", "en": "Let the belt reach 6 mph…" },
           "cond": { "f": "mode", "eq": "running" } },
         { "id": "stop", "kind": "wait", "timeoutSec": 60,
           "say": { "fr": "Appuie sur STOP à l'ÉCRAN.", "en": "Press STOP on the SCREEN." },
@@ -51,6 +51,7 @@
     {
       "id": "S3",
       "title": { "fr": "Reprise après pause vers l'ancienne vitesse", "en": "Resume after pause to the previous speed" },
+      "goal": { "fr": "Vérifier qu'après une pause depuis 5 mph (8 km/h), REPRENDRE remonte bien le tapis jusqu'à ~5 mph.", "en": "Verify that after pausing from 5 mph (8 km/h), RESUME ramps back up to ~5 mph." },
       "minutes": 2,
       "steps": [
         { "id": "start", "kind": "wait", "timeoutSec": 240,
@@ -79,20 +80,22 @@
           "until": { "all": [ { "f": "targetSpeed", "nearVar": "preKph", "tol": 0.15 }, { "f": "ramping", "eq": "" } ] },
           "check": { "fr": "Retour à l'ancienne vitesse", "en": "Back to the previous speed" } }
       ],
-      "question": { "fr": "Le tapis est-il revenu à ~5 mph sans rester bloqué à 2 mph ?", "en": "Did the treadmill return to ~5 mph without getting stuck at 2 mph?" }
+      "question": { "fr": "Le tapis est-il bien revenu à ~5 mph ?", "en": "Did the treadmill return to ~5 mph?" }
     },
     {
       "id": "S4",
+      "requires": "S3",
       "title": { "fr": "« Vitesse − » console pendant la remontée", "en": "Console « speed − » during the ramp" },
+      "goal": { "fr": "Vérifier que baisser la vitesse sur la console pendant la remontée vers 6 mph est respecté sans remonter.", "en": "Verify that pressing console « − » while ramping back to 6 mph is honoured without climbing back." },
       "minutes": 3,
       "steps": [
         { "id": "start", "kind": "wait", "timeoutSec": 240,
           "say": { "fr": "Démarre une séance puis appuie sur PASSER l'échauffement.", "en": "Start a workout, then press SKIP warm-up." },
           "until": { "all": [ { "f": "mode", "eq": "running" }, { "f": "awaitingStart", "eq": false }, { "f": "ramping", "eq": "" } ] } },
-        { "id": "speed", "kind": "action", "action": { "call": "setSpeedMph", "mph": 8 },
-          "say": { "fr": "Le banc va régler 8 mph (12,9 km/h). Appuie sur EXÉCUTER.", "en": "The bench will set 8 mph (12.9 km/h). Press RUN." } },
-        { "id": "reach", "kind": "hold", "holdSec": 12,
-          "say": { "fr": "Laisse la courroie atteindre 8 mph…", "en": "Let the belt reach 8 mph…" },
+        { "id": "speed", "kind": "action", "action": { "call": "setSpeedMph", "mph": 6 },
+          "say": { "fr": "Le banc va régler 6 mph (9,7 km/h). Appuie sur EXÉCUTER.", "en": "The bench will set 6 mph (9.7 km/h). Press RUN." } },
+        { "id": "reach", "kind": "hold", "holdSec": 10,
+          "say": { "fr": "Laisse la courroie atteindre 6 mph…", "en": "Let the belt reach 6 mph…" },
           "cond": { "f": "mode", "eq": "running" },
           "capture": { "var": "preKph", "f": "targetSpeed" } },
         { "id": "stop", "kind": "wait", "timeoutSec": 60,
@@ -102,7 +105,7 @@
           "say": { "fr": "Attends l'arrêt complet…", "en": "Wait for a full stop…" },
           "cond": { "f": "mode", "eq": "paused" } },
         { "id": "brief", "kind": "info",
-          "say": { "fr": "À la reprise, le tapis remontera vers 8 mph. PENDANT la montée, appuie 2 fois sur « − » de la CONSOLE.", "en": "On resume the treadmill ramps back to 8 mph. DURING the ramp, press the CONSOLE « − » twice." } },
+          "say": { "fr": "À la reprise, le tapis remontera vers 6 mph. PENDANT la montée, appuie 2 fois sur « − » de la CONSOLE.", "en": "On resume the treadmill ramps back to 6 mph. DURING the ramp, press the CONSOLE « − » twice." } },
         { "id": "resume", "kind": "wait", "timeoutSec": 60,
           "say": { "fr": "Appuie sur REPRENDRE à l'écran.", "en": "Press RESUME on screen." },
           "until": { "f": "ramping", "eq": "resuming" } },
@@ -112,17 +115,18 @@
           "capture": { "var": "endKph", "f": "targetSpeed" } },
         { "id": "lower", "kind": "assert",
           "cond": { "f": "targetSpeed", "ltVar": "preKph", "by": 0.3 },
-          "check": { "fr": "Vitesse console adoptée (sous 8 mph)", "en": "Console speed adopted (below 8 mph)" } },
+          "check": { "fr": "Vitesse console adoptée (sous 6 mph)", "en": "Console speed adopted (below 6 mph)" } },
         { "id": "noclimb", "kind": "hold", "holdSec": 6,
           "say": { "fr": "Ne touche à rien : la vitesse ne doit pas remonter.", "en": "Hands off: speed must not climb back." },
           "cond": { "f": "targetSpeed", "lteVar": "endKph", "by": 0.05 },
-          "check": { "fr": "Pas de remontée vers 8 mph", "en": "No climb back to 8 mph" } }
+          "check": { "fr": "Pas de remontée vers 6 mph", "en": "No climb back to 6 mph" } }
       ],
-      "question": { "fr": "La vitesse plus basse a-t-elle été respectée, sans remonter vers 8 mph ?", "en": "Was the lower speed honoured, without climbing back to 8 mph?" }
+      "question": { "fr": "La vitesse plus basse a-t-elle été respectée, sans remonter vers 6 mph ?", "en": "Was the lower speed honoured, without climbing back to 6 mph?" }
     },
     {
       "id": "S5",
       "title": { "fr": "2ᵉ STOP console (PAUSE → RÉSULTATS) puis nouvelle séance", "en": "2nd console STOP (PAUSE → RESULTS) then new workout" },
+      "goal": { "fr": "Vérifier que 1er STOP → Pause, 2ᵉ STOP → Résultats, puis qu'une nouvelle séance redémarre normalement.", "en": "Verify 1st STOP → Pause, 2nd STOP → Results, then a new workout starts normally." },
       "minutes": 3,
       "steps": [
         { "id": "start", "kind": "wait", "timeoutSec": 240,
@@ -153,6 +157,7 @@
     {
       "id": "S6",
       "title": { "fr": "Clé de sécurité (DMK)", "en": "Safety key (DMK)" },
+      "goal": { "fr": "Vérifier qu'aucune vitesse n'est acceptée clé retirée, ni après réinsertion tant que « CLÉ REMISE » n'est pas confirmé.", "en": "Verify no speed is accepted with key out, nor after re-insertion until « KEY BACK » is confirmed." },
       "minutes": 2,
       "steps": [
         { "id": "start", "kind": "wait", "timeoutSec": 240,

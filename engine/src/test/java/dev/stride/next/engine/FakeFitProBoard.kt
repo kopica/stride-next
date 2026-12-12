@@ -59,6 +59,13 @@ internal class FakeFitProBoard(
     var padRepliesToHid64: Boolean = true
     /** Optional -1 centi-kph echo bias to test 3.21 vs 3.22 wire echoes. */
     var kphEchoBiasCenti: Int = 0
+    /**
+     * Confirmed ProForm MP10-ARGON (FitPro sw 83) behavior: `PAUSE -> RESUME` replies `KPH=0`
+     * in the same USB frame, then initializes `KPH` to `1.60 km/h` (160 centi-kph) on the next poll.
+     * Set to `null` to emulate immediate `DEFAULT_START_CENTI_KPH` (3.22 km/h) in the same frame.
+     */
+    var delayedResumeStartCentiKph: Int? = 160
+    private var pendingResumeStartCentiKph: Int? = null
 
     // Live hardware registers
     var workoutMode: Int = FitPro.Mode.IDLE
@@ -366,6 +373,15 @@ internal class FakeFitProBoard(
             return FitPro.replyFrame(dev, FitPro.Cmd.READ_WRITE_DATA, FitPro.Status.FAILED)
         }
 
+        // Complete any deferred RESUME KPH initialization on the poll following WORKOUT_MODE=RESUME.
+        val deferredKph = pendingResumeStartCentiKph
+        if (deferredKph != null) {
+            pendingResumeStartCentiKph = null
+            if (TreadmillLogic.isBoardMoving(workoutMode) && kphCenti == 0 && !decoded.writes.containsKey(FitPro.Field.KPH)) {
+                kphCenti = deferredKph
+            }
+        }
+
         // --- Quirk 2: Write-BEFORE-Read inside the same frame! ---
         applyWrites(decoded.writes)
 
@@ -431,6 +447,8 @@ internal class FakeFitProBoard(
         if (newKph != null) {
             if (newKph < 0.0 || newKph > maxKph + 0.02) return false
             if (newKph > 0.0 && newKph < minKph - 0.02) return false
+            // Confirmed hardware rejection (ProForm sw 83): KPH=0.0 is rejected in moving modes
+            if (newKph == 0.0 && TreadmillLogic.isBoardMoving(effectiveMode)) return false
             // Writing KPH in PAUSE or RESULTS is rejected by the board
             if (effectiveMode == FitPro.Mode.PAUSE || effectiveMode == FitPro.Mode.RESULTS) return false
         }
@@ -459,11 +477,17 @@ internal class FakeFitProBoard(
                     kphCenti = 0
                 }
                 FitPro.Mode.RESUME -> {
-                    // Confirmed hardware quirk: PAUSE -> RESUME puts board into RUNNING
-                    // at firmware default speed 2.0 mph (3.22 km/h) unless KPH is written!
+                    // Confirmed ProForm sw 83 quirk: PAUSE -> RESUME enters RUNNING immediately,
+                    // reporting KPH=0.0 in the reply frame and initializing to 1.60 km/h on the next poll.
                     workoutMode = FitPro.Mode.RUNNING
                     if (!writes.containsKey(FitPro.Field.KPH)) {
-                        kphCenti = DEFAULT_START_CENTI_KPH
+                        val deferred = delayedResumeStartCentiKph
+                        if (deferred != null) {
+                            kphCenti = 0
+                            pendingResumeStartCentiKph = deferred
+                        } else {
+                            kphCenti = DEFAULT_START_CENTI_KPH
+                        }
                     }
                 }
                 FitPro.Mode.WARM_UP -> {

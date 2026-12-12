@@ -66,6 +66,7 @@ internal object TreadmillLogic {
 
         fun queueWrite(w: Map<FitPro.Field, Double>?)
         fun abortStart(why: String)
+        fun finishFromBoard(reason: String, nowMs: Long) {}
         fun normalizeKph(kph: Double): Double = normalizeBoardKph(kph)
         fun log(msg: String) {}
     }
@@ -278,6 +279,12 @@ internal object TreadmillLogic {
                     val label = "${FitPro.Mode.name(prevBoardMode!!)} -> ${FitPro.Mode.name(boardMode!!)}"
                     v.log("physical STOP detected ($label)")
                     enterPaused(v, fromBoard = true, reason = "physical STOP ($label)", nowMs = nowMs)
+                } else if (v.session == Session.PAUSED && !v.dmk &&
+                    prevBoardMode == FitPro.Mode.PAUSE &&
+                    (boardMode == FitPro.Mode.RESULTS || boardMode == FitPro.Mode.IDLE)) {
+                    val label = "${FitPro.Mode.name(prevBoardMode)} -> ${FitPro.Mode.name(boardMode)}"
+                    v.log("2nd physical STOP detected ($label) — ending workout to SUMMARY")
+                    v.finishFromBoard("2nd physical STOP ($label)", nowMs)
                 }
             }
             PhysicalEvent.START -> {

@@ -330,13 +330,16 @@ class TreadmillEngineQuirksAndBugsTest {
         val distBeforePause = h.engine.currentState().distanceM
         assertTrue("Must have accumulated distance > 30 m", distBeforePause > 30.0)
 
-        // 1st physical STOP -> PAUSE; 2nd physical STOP -> RESULTS
+        // 1st physical STOP -> PAUSE; user taps RESUME, then cancels countdown with 2nd physical STOP -> RESULTS
         h.board.pressPhysicalStop()
         h.stepTicks(1)
         assertEquals(EngineSession.PAUSED, h.engine.currentState().session)
+        h.engine.resume()
+        h.stepTicks(1)
         h.board.pressPhysicalStop()
         h.stepTicks(1)
         assertEquals(FitPro.Mode.RESULTS, h.board.workoutMode)
+        assertEquals(EngineSession.PAUSED, h.engine.currentState().session)
 
         // User taps RESUME from RESULTS
         h.engine.resume()
@@ -359,6 +362,109 @@ class TreadmillEngineQuirksAndBugsTest {
         // And ramp continues smoothly up to 5.0 mph!
         h.advanceMs(8_000L)
         assertEquals(fiveMphKph, h.engine.currentState().targetSpeedKph, 0.05)
+    }
+
+    @Test
+    fun bug1_resumeAfterPause_withProFormMinKph080AndDelayedZeroThen160Reply_rampsWithoutDipOrAbort() {
+        val h = Harness(warmupMs = 0L)
+        h.board.minKph = 0.80 // Confirmed ProForm MP10-ARGON MIN_KPH = 0.5 mph
+        h.board.delayedResumeStartCentiKph = 160 // Replies KPH=0.0 on RESUME, then 1.60 on next poll
+        h.boot()
+
+        h.engine.startWorkout()
+        h.advanceMs(4_000L)
+        val fiveMphKph = 5.0 * TreadmillLogic.KM_PER_MI // 8.05 km/h
+        h.engine.setSpeed(fiveMphKph)
+        h.advanceMs(2_000L)
+
+        h.engine.pause()
+        h.serviceImmediateWake()
+        assertEquals(FitPro.Mode.PAUSE, h.board.workoutMode)
+
+        h.engine.resume()
+        h.advanceMs(3_200L) // complete 3s countdown -> sends RESUME (board replies KPH=0.0)
+        assertEquals(FitPro.Mode.RUNNING, h.board.workoutMode)
+        assertEquals("resuming", h.engine.currentState().ramping)
+
+        // Next tick reads KPH=1.60: must NOT falsely abort ramp as a physical button press,
+        // and must NOT dip down to minKph (0.80)!
+        h.stepTicks(1)
+        assertEquals("resuming", h.engine.currentState().ramping)
+        assertTrue("First ramp step must climb above 1.60, got ${h.board.targetKph}", h.board.targetKph >= 1.75)
+
+        h.advanceMs(8_000L)
+        val finalState = h.engine.currentState()
+        assertEquals("", finalState.ramping)
+        assertEquals(fiveMphKph, finalState.targetSpeedKph, 0.05)
+        assertEquals(fiveMphKph, h.board.targetKph, 0.05)
+    }
+
+    @Test
+    fun bug5_secondPhysicalStopInPause_transitionsImmediatelyToSummaryAndAllowsCleanNewWorkout() {
+        val h = Harness(warmupMs = 0L)
+        h.boot()
+
+        h.engine.startWorkout()
+        h.advanceMs(4_000L)
+        h.engine.setSpeed(3.22)
+        h.advanceMs(2_000L)
+
+        // 1st physical STOP -> PAUSE, then let belt coast to a full stop (like S5/settle)
+        h.board.pressPhysicalStop()
+        h.stepTicks(1)
+        assertEquals(EngineSession.PAUSED, h.engine.currentState().session)
+        assertEquals(FitPro.Mode.PAUSE, h.board.workoutMode)
+        h.advanceMs(2_000L)
+
+        // 2nd physical STOP while paused -> board enters RESULTS, engine must enter SUMMARY immediately
+        h.board.pressPhysicalStop()
+        h.stepTicks(1)
+        assertEquals(FitPro.Mode.RESULTS, h.board.workoutMode)
+        assertEquals(EngineSession.SUMMARY, h.engine.currentState().session)
+
+        // Engine automatically transitions board RESULTS -> IDLE
+        h.stepTicks(2)
+        assertEquals(FitPro.Mode.IDLE, h.board.workoutMode)
+
+        // User taps DONE (home) then starts a brand new workout cleanly
+        h.engine.home()
+        h.stepTicks(1)
+        assertEquals(EngineSession.WELCOME, h.engine.currentState().session)
+
+        h.engine.startWorkout()
+        h.advanceMs(4_000L)
+        assertEquals(EngineSession.ACTIVE, h.engine.currentState().session)
+        assertEquals(FitPro.Mode.RUNNING, h.board.workoutMode)
+        assertTrue(
+            "No rejected-frame incidents expected, got: ${h.incidents}",
+            h.incidents.none { it.contains("frame rejected") },
+        )
+    }
+
+    @Test
+    fun stepSpeedDownAtMinKph_clampsToMinKphInsteadOfSendingRejectedZeroKph() {
+        val h = Harness(warmupMs = 0L)
+        h.board.minKph = 0.80
+        h.boot()
+
+        h.engine.startWorkout()
+        h.advanceMs(4_000L)
+        h.engine.setSpeed(1.61)
+        h.stepTicks(1)
+        assertEquals(1.61, h.board.targetKph, 0.02)
+
+        // Step down once -> 0.80 km/h (0.5 mph = minKph)
+        h.engine.stepSpeed(-0.5)
+        h.stepTicks(1)
+        assertEquals(0.80, h.engine.currentState().targetSpeedKph, 0.02)
+        assertEquals(0.80, h.board.targetKph, 0.02)
+
+        // Step down again at minKph -> must stay at 0.80 and NEVER write KPH=0.0!
+        h.engine.stepSpeed(-0.5)
+        h.stepTicks(2)
+        assertEquals(0.80, h.engine.currentState().targetSpeedKph, 0.02)
+        assertEquals(0.80, h.board.targetKph, 0.02)
+        assertTrue("Must trigger zero frame-rejected incidents, got: ${h.incidents}", h.incidents.isEmpty())
     }
 
     @Test

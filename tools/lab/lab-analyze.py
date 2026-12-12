@@ -340,6 +340,29 @@ def analyze_s4(events: list[dict[str, Any]], entry: dict[str, Any]) -> list[dict
         "detail": f"ramping=resuming observed={saw_ramp}",
     })
 
+    # Verify the resuming ramp actually wrote at least one KPH step before adoption
+    # (prevents false-PASS when the ramp aborts itself immediately after RESUME).
+    ramp_start_t = None
+    for ev in events:
+        if ev.get("kind") == "STATE" and ev.get("_st", {}).get("ramp") == "resuming":
+            ramp_start_t = int(ev["t"])
+            break
+    ramp_kph_writes = []
+    if ramp_start_t is not None:
+        cutoff_w = press_pass_t if press_pass_t is not None else 10**12
+        for ev in events:
+            t = int(ev.get("t", 0))
+            if t < ramp_start_t or t > cutoff_w:
+                continue
+            tx = ev.get("_tx")
+            if tx and tx["writes"].get("KPH", 0.0) > 0.0:
+                ramp_kph_writes.append((t - ramp_start_t, tx["writes"]["KPH"]))
+    checks.append({
+        "name": "ramp_actively_climbed_before_override",
+        "ok": len(ramp_kph_writes) > 0,
+        "detail": f"KPH ramp writes during resuming before override: {ramp_kph_writes[:5]}",
+    })
+
     adopted_lower = (
         pre_kph is not None and end_kph is not None and float(end_kph) < float(pre_kph) - 0.3
     )

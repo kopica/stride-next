@@ -36,7 +36,12 @@
     cont: { fr: 'CONTINUER', en: 'CONTINUE' },
     run: { fr: 'EXÉCUTER', en: 'RUN' },
     skip: { fr: 'PASSER', en: 'SKIP' },
+    failstep: { fr: 'RIEN NE SE PASSE', en: 'NO REACTION' },
     abort: { fr: 'ABANDONNER', en: 'ABANDON' },
+    briefstart: { fr: 'COMMENCER CE TEST', en: 'START THIS TEST' },
+    briefnote: { fr: 'Lis toutes les étapes avant de commencer :', en: 'Read all steps before starting:' },
+    skipped: { fr: 'ignoré', en: 'skipped' },
+    skippeddep: { fr: 'ignoré (prérequis échoué)', en: 'skipped (prerequisite failed)' },
     prep: { fr: 'Termine la séance en cours et reviens à l\'accueil.', en: 'Finish the current workout and go back home.' },
     notready: { fr: 'Tapis pas prêt (USB, verrou ou clé). Vérifie la console…', en: 'Treadmill not ready (USB, lock or key). Check the console…' },
     cleanup: { fr: 'Termine la séance (STOP puis TERMINER) et reviens à l\'accueil.', en: 'End the workout (STOP then END) and go back home.' },
@@ -132,6 +137,10 @@
     '.lx-ov p{font-size:20px;color:#9fb0dd;margin:14px 0 0;max-width:980px;line-height:1.4}',
     '.lx-ov .lx-row{margin-top:36px;display:flex;justify-content:center}',
     '.lx-ov .lx-b{height:70px;min-width:200px;font-size:18px;margin:0 12px;border-radius:24px}',
+    '.lx-brief{margin:18px 0 0;padding:18px 26px;max-width:1040px;width:100%;max-height:430px;overflow-y:auto;text-align:left;background:rgba(15,25,58,.85);border:1px solid #304582;border-radius:18px;box-sizing:border-box}',
+    '.lx-brief ol{margin:10px 0 0;padding-left:26px}',
+    '.lx-brief li{font-size:19px;line-height:1.45;color:#eaf0ff;margin:7px 0}',
+    '.lx-brief .lx-btag{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:8px;background:#1c2d5a;color:#8bb4ff;font-size:14px}',
     '.lx-list{margin-top:22px;font-size:18px;color:#eaf0ff;text-align:left;max-width:900px}',
     '.lx-list div{padding:6px 0}',
     '.lx-ok{color:#5dff9b}.lx-ko{color:#ff5c7a}.lx-mid{color:#ff9d3c}'
@@ -184,15 +193,82 @@
     timer = setInterval(tick, TICK_MS);
   }
 
+  function prereqFailed(reqId) {
+    if (!reqId || !run) return false;
+    for (var i = 0; i < run.results.length; i++) {
+      var r = run.results[i];
+      if (r.id === reqId) return r.live === 'fail' || r.live === 'incomplete' || r.live === 'skipped' || r.user === 'no';
+    }
+    return false;
+  }
+
   function nextScenario() {
     run.idx++;
     run.sc = null;
     if (run.idx >= run.ids.length) { finish(false); return; }
     run.sc = byId(run.ids[run.idx]);
     if (!run.sc) { nextScenario(); return; }
+    if (run.sc.requires && prereqFailed(run.sc.requires)) {
+      var res = { live: 'skipped', user: 'auto', reason: 'requires ' + run.sc.requires, steps: [], vars: {}, title: tx(run.sc.title) };
+      call('labEnd', run.sc.id, JSON.stringify(res));
+      run.results.push({ id: run.sc.id, title: tx(run.sc.title), live: 'skipped', user: 'auto' });
+      nextScenario();
+      return;
+    }
     run.vars = {}; run.steps = []; run.stepIdx = -1; run.step = null;
     run.phase = 'prep';
     run.stepAt = now();
+  }
+
+  function showBriefing() {
+    run.phase = 'briefing';
+    ensureDom();
+    ov.innerHTML = '';
+    var h = document.createElement('h1');
+    h.textContent = run.sc.id + ' · ' + tx(run.sc.title);
+    ov.appendChild(h);
+    if (run.sc.goal) {
+      var g = document.createElement('p');
+      g.textContent = tx(run.sc.goal);
+      ov.appendChild(g);
+    }
+    var box = document.createElement('div');
+    box.className = 'lx-brief';
+    var note = document.createElement('div');
+    note.style.cssText = 'font-size:15px;color:#9fb0dd;letter-spacing:.03em';
+    note.textContent = t('briefnote');
+    box.appendChild(note);
+    var ol = document.createElement('ol');
+    var list = run.sc.steps || [];
+    for (var i = 0; i < list.length; i++) {
+      var st = list[i];
+      if (st.kind === 'assert' || !st.say) continue;
+      var li = document.createElement('li');
+      li.textContent = tx(st.say);
+      if (st.kind === 'hold' && st.holdSec) {
+        var sp = document.createElement('span'); sp.className = 'lx-btag'; sp.textContent = st.holdSec + 's';
+        li.appendChild(sp);
+      }
+      ol.appendChild(li);
+    }
+    box.appendChild(ol);
+    ov.appendChild(box);
+    var row = document.createElement('div');
+    row.className = 'lx-row';
+    row.appendChild(btn(t('briefstart'), 'pri', function () {
+      ov.classList.remove('on');
+      beginSteps();
+    }));
+    row.appendChild(btn(t('skip'), '', function () {
+      ov.classList.remove('on');
+      var res = { live: 'skipped', user: 'user', steps: [], vars: {}, title: tx(run.sc.title) };
+      call('labEnd', run.sc.id, JSON.stringify(res));
+      run.results.push({ id: run.sc.id, title: tx(run.sc.title), live: 'skipped', user: 'user' });
+      nextScenario();
+    }));
+    row.appendChild(btn(t('abort'), 'warn', abort));
+    ov.appendChild(row);
+    ov.classList.add('on');
   }
 
   function beginSteps() {
@@ -323,7 +399,9 @@
     var el = (now() - run.stepAt) / 1000;
     if (run.phase === 'prep') {
       var ready = s.boardOk !== false && !s.boardLocked && !s.dmk;
-      if (s.mode === 'welcome' && ready) beginSteps();
+      if (s.mode === 'welcome' && ready) showBriefing();
+    } else if (run.phase === 'briefing') {
+      return;
     } else if (run.phase === 'steps' && run.step) {
       var st = run.step;
       if (st.kind === 'wait') {
@@ -361,7 +439,7 @@
   function flashMsg(txt, ok) { if (run) { run.flash = { ok: ok, txt: txt }; run.flashAt = now(); } }
 
   function drawBar() {
-    if (!run || !run.sc || run.phase === 'ask') return;
+    if (!run || !run.sc || run.phase === 'ask' || run.phase === 'briefing') return;
     var st = run.step;
     var say = '', hot = false, meta = '', btns = [];
     var el = (now() - run.stepAt) / 1000;
@@ -378,7 +456,8 @@
       if (st.kind === 'info') btns = ['cont'];
       else if (st.kind === 'action') btns = ['run', 'skip'];
       else {
-        btns = ['skip'];
+        if (st.kind === 'wait' && el >= 6) btns = ['failstep', 'skip'];
+        else btns = ['skip'];
         var total = st.kind === 'hold' ? (st.holdSec || 1) : (st.timeoutSec || 0);
         if (total) meta = Math.max(0, Math.ceil(total - el)) + t('left');
       }
@@ -397,6 +476,7 @@
       btns.forEach(function (b) {
         if (b === 'cont') bar.appendChild(btn(t('cont'), 'pri', function () { if (run && run.step && run.step.kind === 'info') settle('info'); }));
         if (b === 'run') bar.appendChild(btn(t('run'), 'pri', doAction));
+        if (b === 'failstep') bar.appendChild(btn(t('failstep'), 'warn', function () { if (run && run.step) settle('fail', 'no-reaction'); }));
         if (b === 'skip') bar.appendChild(btn(t('skip'), '', function () { if (run && run.step) settle('skip', 'user'); }));
         if (b === 'skipsc') bar.appendChild(btn(t('skip'), '', function () { if (run && run.phase === 'prep') nextScenario(); }));
       });
