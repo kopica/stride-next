@@ -131,6 +131,13 @@ internal class FakeFitProBoard(
         pendingKeyPulseClear = false
     }
 
+    /** Emit the confirmed held-down STOP signature `00 00 FF ED ...` captured on ProForm MP10-ARGON. */
+    fun pressKeyObjectStopHeldMask() {
+        restingKeyObject().copyInto(keyObjectBytes)
+        keyObjectBytes[3] = KeyObjectStopDetector.FITPRO_STOP_HELD_BYTE3.toByte()
+        pendingKeyPulseClear = false
+    }
+
     fun releasePhysicalKeys() {
         restingKeyObject().copyInto(keyObjectBytes)
         pendingKeyPulseClear = false

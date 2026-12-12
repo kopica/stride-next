@@ -124,6 +124,8 @@ interface TreadmillBox {
         const val DEFAULT_WARMUP_MS = 120_000L
         const val DEFAULT_COOLDOWN_MS = 120_000L
         const val DEFAULT_WARMUP_KPH = 3.0
+        const val MIN_WARMUP_KPH = 1.6
+        const val MAX_WARMUP_KPH = 6.0
         const val EXTERNAL_HR_STALE_MS = 10_000L
         const val ACTION_DUMP_FLIGHTBOX = "dev.stride.next.DUMP_FLIGHTBOX"
 
@@ -482,7 +484,11 @@ internal class RealTreadmillBox private constructor(
 
     override fun configureWorkout(warmupMs: Long, warmupKph: Double, cooldownMs: Long) {
         this.warmupMs = warmupMs.coerceIn(0L, 3_600_000L)
-        this.warmupKph = if (warmupKph.isFinite() && warmupKph > 0.0) warmupKph.coerceIn(1.6, 10.0) else TreadmillBox.DEFAULT_WARMUP_KPH
+        this.warmupKph = if (warmupKph.isFinite() && warmupKph > 0.0) {
+            warmupKph.coerceIn(TreadmillBox.MIN_WARMUP_KPH, TreadmillBox.MAX_WARMUP_KPH)
+        } else {
+            TreadmillBox.DEFAULT_WARMUP_KPH
+        }
         this.cooldownMs = cooldownMs.coerceIn(0L, 3_600_000L)
     }
 

@@ -638,4 +638,59 @@ class TreadmillEngineQuirksAndBugsTest {
         h.serviceImmediateWake()
         assertEquals(FitPro.Mode.PAUSE, h.board.workoutMode)
     }
+
+    @Test
+    fun warmupAndPostDmkSpeed_cappedAt6KphEvenIfProviderReturnsHigher() {
+        val h = Harness(warmupMs = 120_000L, warmupKph = 15.0) // malicious / buggy UI config > 6.0 km/h
+        h.boot()
+
+        h.engine.startWorkout()
+        assertTrue(
+            "Warmup selectedSpeedKph must be capped <= 6.0 km/h (was ${h.engine.currentState().selectedSpeedKph})",
+            h.engine.currentState().selectedSpeedKph <= TreadmillEngine.MAX_WARMUP_KPH + 0.05,
+        )
+        h.advanceMs(12_000L)
+        assertTrue(
+            "Warmup targetSpeedKph must never exceed 6.0 km/h (was ${h.engine.currentState().targetSpeedKph})",
+            h.engine.currentState().targetSpeedKph <= TreadmillEngine.MAX_WARMUP_KPH + 0.05,
+        )
+
+        // Post-DMK recovery must also stay capped <= 6.0 km/h
+        h.engine.setSpeed(12.0)
+        h.advanceMs(1_000L)
+        h.board.pullSafetyKey(burstFrames = 2)
+        h.stepTicks(3)
+        h.board.insertSafetyKey()
+        h.engine.ackSafetyKey()
+        assertTrue(
+            "Post-DMK resumeKph must stay <= 6.0 km/h (was ${h.engine.currentState().resumeKph})",
+            h.engine.currentState().resumeKph <= TreadmillEngine.MAX_WARMUP_KPH + 0.05,
+        )
+    }
+
+    @Test
+    fun bug2_physicalStopHeldMaskFfEd_andBoundaryTickBeforeWarmUp_cancelStartWithoutMovingBelt() {
+        // 1. Held-down STOP signature `00 00 FF ED` during countdown aborts immediately
+        val h1 = Harness()
+        h1.boot()
+        h1.engine.startWorkout()
+        h1.advanceMs(1_000L)
+        h1.board.pressKeyObjectStopHeldMask()
+        h1.stepTicks(1)
+        assertEquals(EngineSession.WELCOME, h1.engine.currentState().session)
+        assertEquals(0.0, h1.board.actualKph, 1e-6)
+
+        // 2. Physical STOP arriving at the exact 3,000 ms boundary tick before WarmUp is sent
+        val h2 = Harness()
+        h2.boot()
+        h2.engine.startWorkout()
+        h2.advanceMs(2_800L)
+        assertTrue(h2.engine.currentState().awaitingStart)
+        // STOP pressed right before the final tick crosses 3,000 ms!
+        h2.board.pressPhysicalStop()
+        h2.stepTicks(1) // crosses 3,000 ms -> boundary KeyObject check must abort BEFORE WarmUp!
+        assertEquals(EngineSession.WELCOME, h2.engine.currentState().session)
+        assertEquals(FitPro.Mode.IDLE, h2.board.workoutMode)
+        assertEquals(0.0, h2.board.targetKph, 1e-6)
+    }
 }

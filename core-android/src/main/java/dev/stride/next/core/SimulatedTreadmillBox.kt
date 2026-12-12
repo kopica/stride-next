@@ -291,7 +291,11 @@ class SimulatedTreadmillBox : TreadmillBox {
     override fun configureWorkout(warmupMs: Long, warmupKph: Double, cooldownMs: Long) {
         synchronized(lock) {
             this.warmupMs = warmupMs.coerceIn(0L, 3_600_000L)
-            this.warmupKph = if (warmupKph.isFinite() && warmupKph > 0.0) warmupKph.coerceIn(1.6, 10.0) else TreadmillBox.DEFAULT_WARMUP_KPH
+            this.warmupKph = if (warmupKph.isFinite() && warmupKph > 0.0) {
+                warmupKph.coerceIn(TreadmillBox.MIN_WARMUP_KPH, TreadmillBox.MAX_WARMUP_KPH)
+            } else {
+                TreadmillBox.DEFAULT_WARMUP_KPH
+            }
             this.cooldownMs = cooldownMs.coerceIn(0L, 3_600_000L)
         }
     }

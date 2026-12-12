@@ -34,6 +34,8 @@ class TreadmillEngine(
 
     companion object {
         const val POLL_MS = 200L
+        const val COUNTDOWN_POLL_MS = 100L
+        const val MAX_WARMUP_KPH = 6.0
         const val UNLOCK_RETRY_MS = 2000L
         const val FOLLOW_SETTLE_MS = 1200L
         const val FAN_EVERY_MS = 1000L
@@ -186,9 +188,10 @@ class TreadmillEngine(
     private fun safeWarmupMs(): Long = warmupMsProvider().coerceIn(0L, 3_600_000L)
 
     private fun safeWarmupKphLocked(): Double {
+        val cap = maxOf(minKph, minOf(maxKph, MAX_WARMUP_KPH))
         val raw = warmupKphProvider()
-        val fallback = 3.0.coerceIn(minKph, maxKph)
-        return if (raw.isFinite() && raw > 0.0) raw.coerceIn(minKph, maxKph) else fallback
+        val fallback = 3.0.coerceIn(minKph, cap)
+        return if (raw.isFinite() && raw > 0.0) raw.coerceIn(minKph, cap) else fallback
     }
 
     private fun safePulse(boardPulse: Int): Int =
@@ -888,7 +891,10 @@ class TreadmillEngine(
         }
         while (active && polling) {
             tickOnce()
-            clock.awaitPoll(POLL_MS)
+            val waitMs = synchronized(stateLock) {
+                if (countdown != Countdown.NONE) COUNTDOWN_POLL_MS else POLL_MS
+            }
+            clock.awaitPoll(waitMs)
         }
     }
 
@@ -919,10 +925,12 @@ class TreadmillEngine(
     internal fun tickOnce() {
         /* Phase 0: 3 s pre-start / pre-resume countdown (read-only USB frames + KeyObject probe). */
         val countdownCompleteBeforeTick: Boolean
+        val completedCountdownKind: Countdown
         val holdingCountdown = synchronized(stateLock) {
-            val wasCounting = countdown != Countdown.NONE
+            val prevKind = countdown
             val stillHolding = TreadmillLogic.tickCountdown(logicVars, clock.elapsedMs(), START_COUNTDOWN_MS)
-            countdownCompleteBeforeTick = wasCounting && !stillHolding
+            countdownCompleteBeforeTick = prevKind != Countdown.NONE && !stillHolding
+            completedCountdownKind = if (countdownCompleteBeforeTick) prevKind else Countdown.NONE
             if (countdownCompleteBeforeTick && TreadmillLogic.isBoardMoving(lastBoardMode) && lastBoardKph > 0.0) {
                 lastExpectedBoardKph = lastBoardKph
             }
@@ -958,6 +966,11 @@ class TreadmillEngine(
                 emitCurrent(boardOk = true)
             }
             probeKeyObjectWhileStopped(inCountdown = true)
+            return
+        }
+        if (countdownCompleteBeforeTick &&
+            probeKeyObjectWhileStopped(inCountdown = true, completedCountdownKind = completedCountdownKind)
+        ) {
             return
         }
 
@@ -1632,15 +1645,18 @@ class TreadmillEngine(
      * pre-start countdown. Records any byte diff in [FlightRecorder] and triggers STOP abort
      * when [keyObjectStopDetector] recognizes a physical STOP press edge.
      */
-    private fun probeKeyObjectWhileStopped(inCountdown: Boolean) {
-        val dev = keyObjectDevice ?: return
-        val raw = conn.exchange(FitPro.readSingleRawFieldRequest(dev, FitPro.KEY_OBJECT_FIELD_ID)) ?: return
-        val parsed = FitPro.parseSingleRawFieldReply(raw, FitPro.KEY_OBJECT_FIELD_ID) ?: return
-        if (!parsed.ok || parsed.payload.isEmpty()) return
+    private fun probeKeyObjectWhileStopped(
+        inCountdown: Boolean,
+        completedCountdownKind: Countdown = Countdown.NONE,
+    ): Boolean {
+        val dev = keyObjectDevice ?: return false
+        val raw = conn.exchange(FitPro.readSingleRawFieldRequest(dev, FitPro.KEY_OBJECT_FIELD_ID)) ?: return false
+        val parsed = FitPro.parseSingleRawFieldReply(raw, FitPro.KEY_OBJECT_FIELD_ID) ?: return false
+        if (!parsed.ok || parsed.payload.isEmpty()) return false
 
         val prev = lastKeyObjectBytes
         val curr = parsed.payload
-        if (prev != null && prev.contentEquals(curr)) return
+        if (prev != null && prev.contentEquals(curr)) return false
         lastKeyObjectBytes = curr
 
         val diff = if (prev == null) "init" else buildByteDiff(prev, curr)
@@ -1657,18 +1673,38 @@ class TreadmillEngine(
 
         if (inCountdown && prev != null && keyObjectStopDetector.isStopPressEdge(prev, curr)) {
             val snap = synchronized(stateLock) {
-                if (countdown != Countdown.NONE) {
-                    TreadmillLogic.enterPaused(
-                        logicVars,
-                        fromBoard = true,
-                        reason = "physical STOP (KeyObject)",
-                        nowMs = clock.elapsedMs(),
-                    )
-                    snapshotLocked(boardOk = true)
-                } else null
+                when {
+                    countdown != Countdown.NONE -> {
+                        TreadmillLogic.enterPaused(
+                            logicVars,
+                            fromBoard = true,
+                            reason = "physical STOP (KeyObject)",
+                            nowMs = clock.elapsedMs(),
+                        )
+                        snapshotLocked(boardOk = true)
+                    }
+                    completedCountdownKind == Countdown.START -> {
+                        abortStartLocked("physical STOP (KeyObject) at countdown boundary")
+                        snapshotLocked(boardOk = true)
+                    }
+                    completedCountdownKind == Countdown.RESUME -> {
+                        TreadmillLogic.enterPaused(
+                            logicVars,
+                            fromBoard = true,
+                            reason = "physical STOP (KeyObject) at countdown boundary",
+                            nowMs = clock.elapsedMs(),
+                        )
+                        snapshotLocked(boardOk = true)
+                    }
+                    else -> null
+                }
             }
-            if (snap != null) publishState(snap)
+            if (snap != null) {
+                publishState(snap)
+                return true
+            }
         }
+        return false
     }
 
     private fun buildByteDiff(prev: ByteArray, curr: ByteArray): String {

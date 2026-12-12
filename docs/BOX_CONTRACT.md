@@ -7,7 +7,7 @@
 ## 1. What the Frozen Box Handles Automatically
 
 `TreadmillBox` (`:core-android` + `:engine`) encapsulates every safety-critical and hardware-specific responsibility on Android 7.0+ consoles:
-- **USB FitPro Lifecycle**: Auto-discovers the FitPro USB HID board (`04D8:0039`), requests Android USB permission, stops background sibling apps (`dev.stride.hud` by default, configurable) `650 ms` after foreground entry, and **automatically releases USB when the user exits to the launcher outside an active workout**.
+- **USB FitPro Lifecycle**: Auto-discovers the FitPro USB HID board (`213C:0002`), requests Android USB permission, stops background sibling apps (`dev.stride.hud` by default, configurable) `650 ms` after foreground entry, and **automatically releases USB when the user exits to the launcher outside an active workout**.
 - **Workout Continuity**: Keeps the 5 Hz FitPro safety loop alive across `Activity` recreations during an active workout (`WARMUP`, `ACTIVE`, `PAUSED`, `COOLDOWN`).
 - **Hardware Auto-Adaptation**: Performs `VerifySecurity` unlock, discovers hardware speed & incline limits (`minKph..maxKph`, `minGrade..maxGrade`), fan capability, sleep lockout clearing, and physical `KeyObject` `STOP` button probing.
 - **Safety Invariants**: `SafetyFrameFirewall` filters every outbound wire frame; `DMK` (physical safety key) latches immediately; `UI` listener stalls or exceptions are conflated and isolated from the 5 Hz motor thread; uncaught crashes auto-dump the black-box `FlightRecorder`.
@@ -73,7 +73,7 @@ class MinimalTreadmillActivity : Activity() {
 | **Incline** | `stepIncline(deltaPct)` | Steps target grade in `%`, clamped to `[minGrade..maxGrade]`. |
 | **Fan & Safety** | `cycleFan()`, `setFan(0..3)`, `ackSafetyKey()` | Controls console fan; acknowledges safety-key re-insertion. |
 | **Sleep / Wake** | `wakeState()`, `wakeBoard()` | Queries or wakes a sleeping FitPro control board. |
-| **Pure Config** | `configureWorkout(warmupMs, warmupKph, cooldownMs)` | Optional pure-value defaults (bounded safely; zero UI callbacks on motor thread). |
+| **Pure Config** | `configureWorkout(warmupMs, warmupKph, cooldownMs)` | Optional pure-value defaults (`warmupKph` clamped to `1.6..6.0 km/h`; zero UI callbacks on motor thread). |
 | **External HR** | `reportExternalHeartRate(bpm, HrSourceMode)` | Optional BLE strap BPM push (`AUTO`, `STRAP`, `GRIPS`). Auto-expires after `10 s` if BLE stalls. |
 | **Diagnostics** | `dumpFlightBox(reason)`, `recordMarker(tag, text)`, `flightSnapshot()` | Read/marker hooks for crash dumps and developer test benches. |
 
