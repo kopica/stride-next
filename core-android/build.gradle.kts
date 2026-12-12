@@ -3,7 +3,11 @@ import java.security.MessageDigest
 plugins {
     id("com.android.library")
     id("org.jetbrains.kotlin.android")
+    id("maven-publish")
 }
+
+group = "dev.stride"
+version = "1.0.0"
 
 fun sha256Dirs(vararg relDirs: String): String {
     val md = MessageDigest.getInstance("SHA-256")
@@ -33,6 +37,12 @@ android {
         buildConfigField("String", "CORE_HASH", "\"$coreHash\"")
     }
 
+    publishing {
+        singleVariant("release") {
+            withSourcesJar()
+        }
+    }
+
     lint {
         disable += "MissingPermission"
     }
@@ -52,4 +62,34 @@ tasks.matching { it.name == "preBuild" }.configureEach {
 dependencies {
     api(project(":engine"))
     testImplementation("junit:junit:4.13.2")
+}
+
+afterEvaluate {
+    publishing {
+        publications {
+            create<MavenPublication>("release") {
+                groupId = "dev.stride"
+                artifactId = "treadmill-box"
+                version = "1.0.0"
+                from(components["release"])
+            }
+        }
+        repositories {
+            maven {
+                name = "LocalBoxRepo"
+                url = uri(rootProject.layout.buildDirectory.dir("box-repo"))
+            }
+            val ghRepo = System.getenv("GITHUB_REPOSITORY")
+            if (!ghRepo.isNullOrBlank()) {
+                maven {
+                    name = "GitHubPackages"
+                    url = uri("https://maven.pkg.github.com/$ghRepo")
+                    credentials {
+                        username = System.getenv("GITHUB_ACTOR") ?: ""
+                        password = System.getenv("GITHUB_TOKEN") ?: ""
+                    }
+                }
+            }
+        }
+    }
 }
