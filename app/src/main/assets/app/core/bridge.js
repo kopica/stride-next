@@ -186,21 +186,36 @@
     function emitEngine() {
       if (typeof global.render !== 'function') return;
       var p = activeProfile();
-      var payload = clone(eng);
-      payload.who = p ? p.name : '';
-      payload.speedUnit = p ? (p.speedMode === 'pace' ? 'pace' : (p.unitSystem === 'imperial' ? 'mph' : 'kph')) : 'kph';
-      // Also expose v1 snake_case / camelCase fields matching EngineState.toJson()
-      payload.kph = eng.speedKph;
-      payload.targetKph = eng.targetSpeedKph;
-      payload.selectedKph = eng.selectedSpeedKph;
-      payload.incline = eng.actualInclinePct;
-      payload.targetIncline = eng.targetInclinePct;
-      payload.distance = eng.distanceM;
-      payload.elapsed = eng.elapsedSec;
-      payload.calories = eng.caloriesKcal;
-      payload.pulse = eng.pulseBpm;
-      payload.fan = eng.fanLevel;
-      payload.phaseLeft = eng.phaseLeftSec;
+      var payload = {
+        mode: eng.mode,
+        speed: eng.speedKph,
+        targetSpeed: eng.targetSpeedKph,
+        selectedSpeed: eng.selectedSpeedKph,
+        incline: eng.actualInclinePct,
+        targetIncline: eng.targetInclinePct,
+        distance: Math.round(eng.distanceM),
+        elapsed: Math.round(eng.elapsedSec),
+        calories: Math.round(eng.caloriesKcal),
+        pulse: eng.pulseBpm,
+        fan: eng.fanLevel,
+        dmk: eng.dmk,
+        ramping: eng.ramping,
+        phaseLeft: Math.round(eng.phaseLeftSec),
+        awaitingStart: eng.awaitingStart,
+        startIn: eng.startInSec,
+        resumeKph: eng.resumeKph,
+        avgSpeed: eng.avgSpeedKph,
+        maxSpeed: eng.maxSpeedKph,
+        avgIncline: eng.avgInclinePct,
+        maxIncline: eng.maxInclinePct,
+        avgPulse: eng.avgPulseBpm,
+        maxPulse: eng.maxPulseBpm,
+        boardMode: eng.boardMode,
+        boardOk: eng.boardOk,
+        boardLocked: eng.boardLocked,
+        who: p ? p.name : '',
+        speedUnit: p ? (p.speedMode === 'pace' ? 'pace' : (p.unitSystem === 'imperial' ? 'mph' : 'kph')) : 'kph'
+      };
       global.render(payload, usbState);
     }
 

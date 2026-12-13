@@ -152,7 +152,16 @@
         if (!p) return;
         var nextMode = p.speedMode === 'pace' ? 'speed' : 'pace';
         var res = STRIDE_BRIDGE.saveProfile(p.id, { speedMode: nextMode });
-        if (res && res.state) syncState(res.state, true);
+        if (res && res.state) {
+          syncState(res.state, true);
+          if (currentScreen === 'workout' && lastEngine && global.STRIDE_HUDS) {
+            var wp = appState.activeProfile || p;
+            global.STRIDE_HUDS.renderActive(lastEngine, wp, {
+              appState: appState, global: appState.global || {},
+              i18n: global.STRIDE_I18N, units: global.STRIDE_UNITS, touch: global.STRIDE_TOUCH
+            });
+          }
+        }
       }
     };
   }

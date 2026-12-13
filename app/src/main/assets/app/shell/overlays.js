@@ -164,7 +164,8 @@
       var g = (global.STRIDE_APP && global.STRIDE_APP.getGlobal) ? global.STRIDE_APP.getGlobal() : {};
       var mins = Number(g.sleepMin);
       if (!mins || mins <= 0) return;
-      if (lastEngine && (lastEngine.hasActiveSession || lastEngine.dmk)) return;
+      var activeMode = lastEngine && (lastEngine.mode === 'warmup' || lastEngine.mode === 'running' || lastEngine.mode === 'paused' || lastEngine.mode === 'cooldown');
+      if (lastEngine && (activeMode || lastEngine.dmk)) return;
       if (global.STRIDE_LAB && global.STRIDE_LAB.active && global.STRIDE_LAB.active()) return;
       if (Date.now() - lastActivityMs >= mins * 60000) {
         enterSleep();
