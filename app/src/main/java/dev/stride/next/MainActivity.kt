@@ -39,8 +39,8 @@ class MainActivity : Activity() {
         const val TAG = "StrideNext"
         const val SCAN_PERMISSION = 1
 
-        // Flips to `file:///android_asset/app/index.html` in Step 3 once the new shell is ready.
-        private const val UI_ENTRY_URL = "file:///android_asset/ui/index.html"
+        // UI v2 Single-Shell entry point
+        private const val UI_ENTRY_URL = "file:///android_asset/app/index.html"
     }
 
     private lateinit var web: WebView

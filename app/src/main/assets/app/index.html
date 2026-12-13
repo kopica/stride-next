@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <title>STRIDE Next</title>
+  <link rel="stylesheet" href="shell/shell.css">
+</head>
+<body>
+  <div id="screenHome" class="v2-screen"></div>
+  <div id="screenHub" class="v2-screen"></div>
+  <div id="screenWorkout" class="v2-screen"></div>
+  <div id="screenSummary" class="v2-screen"></div>
+
+  <!-- Core ES5 foundation (Step 2) -->
+  <script src="core/lang-fr.js"></script>
+  <script src="core/lang-en.js"></script>
+  <script src="core/i18n.js"></script>
+  <script src="core/units.js"></script>
+  <script src="core/touch.js"></script>
+  <script src="core/hud-registry.js"></script>
+  <script src="core/bridge.js"></script>
+
+  <!-- Guided Physical Test Bench (observer-only, shared with tools/lab) -->
+  <script src="../ui/stride-lab.js"></script>
+
+  <!-- Shell & Screens (Step 3; Steps 4 & 5 plug in right below) -->
+  <script src="shell/keyboard.js"></script>
+  <script src="shell/overlays.js"></script>
+  <script src="shell/home.js"></script>
+  <script src="shell/global-settings.js"></script>
+  <script src="shell/app.js"></script>
+</body>
+</html>
