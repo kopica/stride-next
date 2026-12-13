@@ -19,6 +19,8 @@ import android.os.Looper
 import android.os.ParcelUuid
 import android.os.SystemClock
 import android.util.Log
+import dev.stride.next.session.HeartRateController
+import dev.stride.next.session.HeartRateDevice
 import java.util.UUID
 
 /**
@@ -27,7 +29,7 @@ import java.util.UUID
 class HeartRate(
     private val context: Context,
     var onBpmChanged: ((Int) -> Unit)? = null,
-) {
+) : HeartRateController {
 
     companion object {
         private const val TAG = "StrideNext"
@@ -59,20 +61,22 @@ class HeartRate(
     @Volatile private var lastBpm = 0
     @Volatile private var lastAt = 0L
 
-    @Volatile var battery = -1
+    @Volatile override var battery = -1
         private set
-    @Volatile var connected = false
+    @Volatile override var connected = false
         private set
-    @Volatile var scanning = false
+    @Volatile override var scanning = false
         private set
 
-    val available: Boolean get() = adapter?.isEnabled == true
+    override val available: Boolean get() = adapter?.isEnabled == true
 
-    fun bpm(): Int =
+    override fun bpm(): Int =
         if (lastBpm > 0 && SystemClock.elapsedRealtime() - lastAt < STALE_MS) lastBpm else 0
 
+    override fun activeAddress(): String = wanted
+
     @SuppressLint("MissingPermission")
-    fun scan() {
+    override fun scan() {
         val scanner = adapter?.bluetoothLeScanner ?: return
         if (scanning) return
         seen.clear()
@@ -91,7 +95,7 @@ class HeartRate(
     }
 
     @SuppressLint("MissingPermission")
-    fun stopScan() {
+    override fun stopScan() {
         if (!scanning) return
         scanning = false
         try {
@@ -119,8 +123,11 @@ class HeartRate(
 
     fun found(): List<Found> = seen.values.sortedByDescending { it.rssi }
 
+    override fun discoveredDevices(): List<HeartRateDevice> =
+        found().map { HeartRateDevice(it.address, it.name, it.rssi) }
+
     @SuppressLint("MissingPermission")
-    fun connect(address: String) {
+    override fun connect(address: String) {
         if (address.isBlank()) return
         if (address == wanted && (connected || seeking)) return
         disconnect()
@@ -208,7 +215,7 @@ class HeartRate(
     }
 
     @SuppressLint("MissingPermission")
-    fun disconnect() {
+    override fun disconnect() {
         wanted = ""
         stopScan()
         stopSeek()
