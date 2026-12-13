@@ -553,7 +553,237 @@ button.down { transform: scale(.96); -webkit-transform: scale(.96); }
 }
 .ov-actions button { min-width: 190px; height: 64px; margin: 0 10px; font-size: 17px; }
 
-/* ---- Minimal Fallback Hub / Workout / Summary (replaced in Steps 4 & 5) - */
+/* ---- Profile Hub (Step 4) ----------------------------------------------- */
+.hub-body {
+  flex: 1;
+  display: flex;
+  padding: 34px 44px 32px;
+  min-height: 0;
+}
+.hub-left {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-right: 40px;
+}
+.hub-id-row {
+  display: flex;
+  align-items: center;
+  margin-bottom: 34px;
+}
+.hub-avatar {
+  width: 96px;
+  height: 96px;
+  font-size: 38px;
+  margin-bottom: 0;
+  margin-right: 24px;
+  flex: none;
+}
+.hub-greet-box h1 {
+  font-size: 46px;
+  font-weight: 200;
+  line-height: 1.1;
+  color: var(--ink);
+}
+.hub-greet-box p {
+  margin-top: 8px;
+  font-size: 18px;
+  color: var(--ink-dim);
+}
+.hub-start-btn {
+  width: 100%;
+  max-width: 560px;
+  height: 108px;
+  border-radius: 30px;
+  font-size: 26px;
+  letter-spacing: .1em;
+  box-shadow: 0 12px 34px rgba(93, 255, 155, .24);
+}
+.hub-play {
+  font-size: 28px;
+  margin-right: 16px;
+}
+.hub-start-hint {
+  margin-top: 18px;
+  font-size: 18px;
+  color: var(--accent);
+}
+.hub-safety {
+  margin-top: 10px;
+  font-size: 15px;
+  color: var(--ink-faint);
+}
+
+.hub-right {
+  width: 470px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.hub-card {
+  width: 100%;
+  text-align: left;
+  padding: 18px 22px;
+  margin-bottom: 14px;
+  border-radius: 22px;
+  border: 2px solid var(--line);
+  background: rgba(12, 24, 58, .75);
+  display: flex;
+  flex-direction: column;
+}
+.hub-card.down {
+  border-color: var(--accent);
+  background: rgba(57, 224, 255, .1);
+}
+.hub-card-k {
+  font-size: 12px;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin-bottom: 8px;
+}
+.hub-card-v {
+  font-size: 20px;
+  color: var(--ink);
+  font-weight: 400;
+}
+.hub-two-col {
+  display: flex;
+  justify-content: space-between;
+}
+.hub-half {
+  width: 228px;
+}
+.hub-hr-card {
+  border-color: rgba(255, 92, 122, .38);
+  background: rgba(24, 16, 44, .75);
+}
+.hub-hr-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.hub-hr-title {
+  display: flex;
+  align-items: center;
+  font-size: 20px;
+  color: var(--ink);
+}
+.hub-hr-title .v2-dot.ok { background: var(--good); }
+.hub-hr-title .v2-dot.warn { background: var(--warm); }
+.hub-hr-sub {
+  font-size: 14px;
+  color: var(--ink-dim);
+  margin-top: 4px;
+}
+.hub-hr-bpm {
+  font-size: 32px;
+  font-weight: 300;
+  color: var(--alert);
+  font-variant-numeric: tabular-nums;
+}
+.hub-hr-bpm small {
+  font-size: 14px;
+  color: var(--ink-dim);
+}
+.hub-hr-arrow {
+  font-size: 28px;
+  color: var(--ink-faint);
+}
+
+/* ---- Person Settings Visual HUD Picker & Swatches (Step 4) -------------- */
+.ps-hud-grid {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0 -8px 18px;
+}
+.ps-hud-card {
+  width: 430px;
+  margin: 8px;
+  padding: 18px;
+  border-radius: 22px;
+  border: 2px solid var(--line);
+  background: rgba(12, 24, 58, .65);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+}
+.ps-hud-card.on {
+  border-color: var(--accent);
+  background: rgba(57, 224, 255, .14);
+}
+.ps-hud-name {
+  font-size: 20px;
+  font-weight: 500;
+  color: var(--ink);
+  margin-top: 14px;
+}
+.ps-hud-desc {
+  font-size: 14px;
+  color: var(--ink-dim);
+  margin-top: 4px;
+  line-height: 1.35;
+}
+.hud-prev {
+  height: 108px;
+  border-radius: 14px;
+  background: #040919;
+  border: 1px solid var(--line-hi);
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.hud-prev-track .hp-col {
+  width: 78px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.hud-prev-track .hp-bar {
+  width: 62px; height: 22px; border-radius: 8px;
+  background: rgba(142, 161, 212, .25);
+  margin-bottom: 8px;
+}
+.hud-prev-track .hp-bar.hi { background: rgba(57, 224, 255, .45); }
+.hud-prev-track .hp-bar.sm { width: 44px; height: 10px; margin-bottom: 0; }
+.hud-prev-track .hp-oval {
+  width: 170px; height: 74px;
+  border-radius: 37px;
+  border: 3px solid var(--accent);
+  display: flex; align-items: center; justify-content: center;
+}
+.hud-prev-track .hp-num {
+  font-size: 32px; font-weight: 200; color: var(--ink);
+}
+.hud-prev-pacer {
+  flex-wrap: wrap;
+  align-content: space-between;
+}
+.hud-prev-pacer .hp-pill {
+  border-radius: 12px;
+  background: rgba(22, 37, 90, .85);
+  border: 1px solid var(--line-hi);
+}
+.hud-prev-pacer .hp-pill.big {
+  width: 178px; height: 48px;
+}
+.hud-prev-pacer .hp-pill.big.hi {
+  border-color: var(--accent);
+  background: rgba(57, 224, 255, .2);
+}
+.hud-prev-pacer .hp-pill.row {
+  width: 100%; height: 24px; margin-top: 8px;
+}
+.ps-swatches {
+  display: flex;
+  align-items: center;
+}
+.ps-swatches .kb-swatch { margin-right: 0; margin-left: 10px; }
+
+/* ---- Minimal Fallback Workout / Summary (replaced in Step 5) ------------ */
 .v2-center-box {
   flex: 1;
   display: flex;

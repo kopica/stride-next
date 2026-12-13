@@ -30,6 +30,9 @@
   }
 
   function setScreen(name) {
+    if (currentScreen === 'hub' && name !== 'hub' && global.STRIDE_HUB && global.STRIDE_HUB.stopPolling) {
+      global.STRIDE_HUB.stopPolling();
+    }
     if (currentScreen === 'workout' && name !== 'workout' && global.STRIDE_HUDS) {
       global.STRIDE_HUDS.unmountActive();
     }
@@ -212,6 +215,9 @@
     if (usbState && usbState !== appState.usbState) {
       appState.usbState = usbState;
       if (currentScreen === 'home') STRIDE_HOME.updateUsb(usbState);
+      if (currentScreen === 'hub' && global.STRIDE_HUB && global.STRIDE_HUB.updateUsb) {
+        global.STRIDE_HUB.updateUsb(usbState);
+      }
     }
 
     if (global.STRIDE_LAB && typeof global.STRIDE_LAB.onState === 'function') {
