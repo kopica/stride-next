@@ -11,41 +11,51 @@ import android.util.Log
 import android.view.View
 import android.view.WindowManager
 import android.webkit.ConsoleMessage
-import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
-import dev.stride.next.core.HrSourceMode
+import dev.stride.next.bridge.AppBridge
+import dev.stride.next.bridge.BridgeHost
 import dev.stride.next.core.TreadmillBox
+import dev.stride.next.core.UsbLinkState
+import dev.stride.next.data.AndroidConfigStore
+import dev.stride.next.data.ProfileRepository
 import dev.stride.next.engine.EngineState
-import org.json.JSONArray
+import dev.stride.next.session.SessionCoordinator
 import org.json.JSONObject
 import java.io.File
-import java.util.Locale
 
 /**
  * STRIDE Next — Replaceable UI shell (`:app`).
  *
  * Contains zero USB, motor protocol, crash-recorder, or hardware lifecycle logic:
  * everything critical is owned by the frozen [TreadmillBox] (`:core-android` + `:engine`).
- * This Activity solely hosts the WebView HUD, walker profiles ([Settings]), optional BLE
- * chest strap ([HeartRate]), and observer-only developer bench ([PhysicalLab]).
+ * This Activity hosts the WebView shell, delegates profile persistence to [ProfileRepository],
+ * coordinates active-user BLE/workout config through [SessionCoordinator], and exposes the
+ * structured [AppBridge] (`window.Stride`).
  */
 class MainActivity : Activity() {
 
     companion object {
         const val TAG = "StrideNext"
         const val SCAN_PERMISSION = 1
+
+        // Flips to `file:///android_asset/app/index.html` in Step 3 once the new shell is ready.
+        private const val UI_ENTRY_URL = "file:///android_asset/ui/index.html"
     }
 
     private lateinit var web: WebView
     private val box: TreadmillBox by lazy { TreadmillBox.get(this) }
-    private val cfg by lazy { Settings(this) }
-    private val strap by lazy {
-        HeartRate(this) { bpm -> box.reportExternalHeartRate(bpm) }
+    private val repo: ProfileRepository by lazy { ProfileRepository(AndroidConfigStore(this)) }
+    private val strap: HeartRate by lazy {
+        HeartRate(this) { bpm -> coordinator.onExternalBpm(bpm) }
     }
-    @Volatile private var walker = ""
+    private val coordinator: SessionCoordinator by lazy {
+        SessionCoordinator(box, repo, strap)
+    }
 
-    private val boxListener = TreadmillBox.Listener { state, _ -> pushStateOnUi(state) }
+    private val boxListener = TreadmillBox.Listener { state, usb ->
+        pushStateOnUi(state, usb)
+    }
 
     /** « Test développeur » — observer-only physical test bench (never commands the engine). */
     private val labLazy = lazy {
@@ -68,6 +78,15 @@ class MainActivity : Activity() {
         .put("debug", BuildConfig.DEBUG)
         .put("android", Build.VERSION.RELEASE)
 
+    private fun buildMetadataMap(): Map<String, Any?> = linkedMapOf(
+        "version" to BuildConfig.VERSION_NAME,
+        "build" to BuildConfig.VERSION_CODE,
+        "commit" to BuildConfig.GIT_COMMIT,
+        "dirty" to BuildConfig.GIT_DIRTY,
+        "debug" to BuildConfig.DEBUG,
+        "android" to Build.VERSION.RELEASE,
+    )
+
     private fun captureLabIntent(i: Intent?) {
         val req = i?.getStringExtra("lab")?.trim().orEmpty()
         if (req.isNotEmpty()) {
@@ -84,28 +103,73 @@ class MainActivity : Activity() {
         }
     }
 
+    private val bridgeHost = object : BridgeHost {
+        override fun applyBrightness() = this@MainActivity.applyBrightness()
+
+        override fun dimScreen(on: Boolean) {
+            runOnUiThread {
+                window.attributes = window.attributes.apply {
+                    screenBrightness = if (on) 0.02f else repo.global().brightnessFloat()
+                }
+            }
+        }
+
+        override fun requestHrScan() {
+            if (ensureScanPermission()) coordinator.startHrScan()
+        }
+
+        override fun quitApp() {
+            runOnUiThread { finish() }
+        }
+
+        override fun buildMetadata(): Map<String, Any?> = buildMetadataMap()
+
+        override fun labScenarios(): String = try {
+            assets.open("lab/scenarios.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } catch (e: Exception) {
+            Log.e(TAG, "LAB: cannot read scenarios.json: ${e.message}")
+            "{\"scenarios\":[]}"
+        }
+
+        override fun labBuild(): String =
+            labBuildInfo().put("maxTestKph", PhysicalLab.MAX_TEST_KPH).toString()
+
+        override fun labAutostart(): String = labAutostart.also { labAutostart = "" }
+
+        override fun labStartRun(ids: String, language: String): String =
+            lab.startRun(ids, language)
+
+        override fun labBegin(id: String) = lab.beginScenario(id)
+        override fun labMark(text: String) = lab.mark(text)
+        override fun labEnd(id: String, resultJson: String) = lab.endScenario(id, resultJson)
+        override fun labFinish(summaryJson: String): String = lab.finishRun(summaryJson)
+        override fun labReports(): String = lab.listReports()
+    }
+
+    private val bridge: AppBridge by lazy {
+        AppBridge(box, repo, coordinator, bridgeHost)
+    }
+
     @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
 
-        walker = cfg.defaultWalker()
         captureLabIntent(intent)
         applyBrightness()
-        syncBoxConfig()
 
         web = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             setBackgroundColor(0xFF050B1F.toInt())
-            addJavascriptInterface(Bridge(), "Stride")
+            addJavascriptInterface(bridge, "Stride")
             webChromeClient = object : WebChromeClient() {
                 override fun onConsoleMessage(cm: ConsoleMessage): Boolean {
                     Log.i("StrideNextJS", "${cm.sourceId()}:${cm.lineNumber()} [${cm.messageLevel()}] ${cm.message()}")
                     return true
                 }
             }
-            loadUrl("file:///android_asset/ui/index.html")
+            loadUrl(UI_ENTRY_URL)
         }
         setContentView(web)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -115,47 +179,30 @@ class MainActivity : Activity() {
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
 
         box.addListener(boxListener)
-
-        // Defer BLE strap connection slightly so TreadmillBox finishes stopping any
-        // background sibling app first.
-        web.postDelayed({
-            if (!isFinishing) applyStrap()
-        }, 650L)
     }
 
     override fun onDestroy() {
         box.removeListener(boxListener)
         if (labLazy.isInitialized()) try { lab.shutdown() } catch (_: Throwable) {}
         if (isFinishing || !isChangingConfigurations) {
-            strap.disconnect()
+            coordinator.shutdown()
         }
         super.onDestroy()
     }
 
-    private fun syncBoxConfig() {
-        box.configureWorkout(
-            warmupMs = cfg.warmupMs(),
-            warmupKph = cfg.warmupKph(),
-            cooldownMs = cfg.cooldownMs(),
-        )
-        box.setHeartRateMode(HrSourceMode.fromKey(cfg.hrSource()))
-        box.reportExternalHeartRate(strap.bpm())
-    }
-
-    private fun pushStateOnUi(state: EngineState) {
+    private fun pushStateOnUi(state: EngineState, usb: UsbLinkState) {
         if (isFinishing || !::web.isInitialized) return
-        val w = walker
-        val json = state.toJson(who = w, speedUnit = cfg.speedUnitFor(w))
-        web.evaluateJavascript("window.render && window.render($json)", null)
+        val active = coordinator.activeProfile()
+        val who = active?.name.orEmpty()
+        val unit = active?.effectiveSpeedUnit() ?: "kph"
+        val json = state.toJson(who = who, speedUnit = unit)
+        web.evaluateJavascript("window.render && window.render($json,\"${usb.name}\")", null)
     }
 
     private fun applyBrightness() = runOnUiThread {
-        window.attributes = window.attributes.apply { screenBrightness = cfg.brightness() }
-    }
-
-    private fun applyStrap() {
-        if (cfg.hrSource() == "grips" || cfg.hrAddr().isBlank()) strap.disconnect()
-        else strap.connect(cfg.hrAddr())
+        window.attributes = window.attributes.apply {
+            screenBrightness = repo.global().brightnessFloat()
+        }
     }
 
     private fun ensureScanPermission(): Boolean {
@@ -169,147 +216,7 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
         if (code == SCAN_PERMISSION && results.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-            strap.scan()
-        }
-    }
-
-    inner class Bridge {
-        @JavascriptInterface fun choose() = box.startWorkout()
-        @JavascriptInterface fun skipWarmup() = box.skipWarmup()
-        @JavascriptInterface fun skipCooldown() = box.skipCooldown()
-        @JavascriptInterface fun pause() = box.pauseBelt()
-        @JavascriptInterface fun resume() = box.resumeBelt()
-        @JavascriptInterface fun end() = box.endWorkout(cfg.cooldownMs())
-        @JavascriptInterface fun home() = box.home()
-        @JavascriptInterface fun speed(delta: Double) = box.stepSpeed(delta)
-        @JavascriptInterface fun setSpeed(kph: Double) = box.setSpeed(kph)
-        @JavascriptInterface fun setResumeSpeed(kph: Double) = box.setResumeSpeed(kph)
-        @JavascriptInterface fun incline(delta: Double) = box.stepIncline(delta)
-        @JavascriptInterface fun fan() = box.cycleFan()
-        @JavascriptInterface fun setFan(level: Int) = box.setFan(level)
-        @JavascriptInterface fun ackDmk() = box.ackSafetyKey()
-        @JavascriptInterface fun wakeState(): String = box.wakeState()
-        @JavascriptInterface fun wakeBoard() = box.wakeBoard()
-        @JavascriptInterface fun dumpFlightBox(): String = box.dumpFlightBox("ui") ?: ""
-
-        @JavascriptInterface fun setWalker(name: String) {
-            walker = name
-            Log.i(TAG, "walker: $name")
-        }
-
-        /** Persist preferred speed unit without firing a competing async repaint. */
-        @JavascriptInterface fun setSpeedUnit(unit: String) {
-            cfg.saveSpeedUnit(walker, unit)
-            Log.i(TAG, "walker ${walker.ifBlank { "Guest" }} speedUnit -> $unit")
-        }
-
-        @JavascriptInterface fun quitApp() {
-            runOnUiThread { finish() }
-        }
-
-        // --- Settings & Heart Rate ---
-        @JavascriptInterface fun settingsJson(): String = cfg.json().toString()
-
-        @JavascriptInterface fun saveSetting(key: String, value: String) {
-            cfg.set(key, value)
-            syncBoxConfig()
-            when (key) {
-                Settings.BRIGHTNESS -> applyBrightness()
-                Settings.HR_SOURCE, Settings.HR_ADDR -> applyStrap()
-            }
-        }
-
-        @JavascriptInterface fun addPerson(name: String): String {
-            cfg.addPerson(name)
-            return cfg.json().toString()
-        }
-
-        @JavascriptInterface fun removePerson(name: String): String {
-            cfg.savePeople(cfg.people().filterNot { it.name == name })
-            return cfg.json().toString()
-        }
-
-        @JavascriptInterface fun resetSettings(): String {
-            cfg.resetSettings()
-            syncBoxConfig()
-            applyBrightness()
-            applyStrap()
-            return cfg.json().toString()
-        }
-
-        @JavascriptInterface fun hrScan() {
-            if (ensureScanPermission()) strap.scan()
-        }
-
-        @JavascriptInterface fun hrFound(): String = JSONArray().apply {
-            strap.found().forEach {
-                put(JSONObject().put("address", it.address).put("name", it.name).put("rssi", it.rssi))
-            }
-        }.toString()
-
-        @JavascriptInterface fun hrPair(address: String, name: String) {
-            strap.stopScan()
-            cfg.saveStrap(address, name)
-            strap.connect(address)
-        }
-
-        @JavascriptInterface fun hrForget() {
-            strap.disconnect()
-            cfg.forgetStrap()
-            box.reportExternalHeartRate(0)
-        }
-
-        @JavascriptInterface fun hrStatus(): String = JSONObject()
-            .put("available", strap.available)
-            .put("scanning", strap.scanning)
-            .put("connected", strap.connected)
-            .put("bpm", strap.bpm())
-            .put("battery", strap.battery)
-            .put("name", cfg.hrName())
-            .put("address", cfg.hrAddr())
-            .toString()
-
-        @JavascriptInterface fun boardLimits(): String {
-            val s = box.currentState()
-            return JSONObject()
-                .put("minGrade", s.minGrade).put("maxGrade", s.maxGrade)
-                .put("minKph", s.minKph).put("maxKph", s.maxKph)
-                .toString()
-        }
-
-        @JavascriptInterface fun about(): String {
-            val s = box.currentState()
-            return JSONObject()
-                .put("version", BuildConfig.VERSION_NAME)
-                .put("build", BuildConfig.VERSION_CODE)
-                .put("board", "FitPro · device 0x%02x".format(Locale.US, s.deviceId))
-                .put("coreHash", box.coreHash)
-                .put("android", Build.VERSION.RELEASE)
-                .toString()
-        }
-
-        // --- « Test développeur » (observer only: markers, traces, reports — no engine calls) ---
-        @JavascriptInterface fun labScenarios(): String = try {
-            assets.open("lab/scenarios.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
-        } catch (e: Exception) {
-            Log.e(TAG, "LAB: cannot read scenarios.json: ${e.message}")
-            "{\"scenarios\":[]}"
-        }
-        @JavascriptInterface fun labBuild(): String = labBuildInfo().put("maxTestKph", PhysicalLab.MAX_TEST_KPH).toString()
-        @JavascriptInterface fun labAutostart(): String = labAutostart.also { labAutostart = "" }
-        @JavascriptInterface fun labStartRun(ids: String): String = lab.startRun(ids, cfg.language())
-        @JavascriptInterface fun labBegin(id: String) = lab.beginScenario(id)
-        @JavascriptInterface fun labMark(text: String) = lab.mark(text)
-        @JavascriptInterface fun labEnd(id: String, resultJson: String) = lab.endScenario(id, resultJson)
-        @JavascriptInterface fun labFinish(summaryJson: String): String = lab.finishRun(summaryJson)
-        @JavascriptInterface fun labReports(): String = lab.listReports()
-
-        @JavascriptInterface fun dim(on: Boolean) {
-            runOnUiThread {
-                window.attributes = window.attributes.apply {
-                    screenBrightness = if (on) 0.02f else cfg.brightness()
-                }
-            }
+            coordinator.startHrScan()
         }
     }
 }
