@@ -114,7 +114,7 @@ internal object TreadmillLogic {
     /** Next board command required to bring a stopped board back to Running. */
     fun nextStartMode(boardMode: Int?): Int? = when (boardMode) {
         FitPro.Mode.PAUSE -> FitPro.Mode.RESUME
-        FitPro.Mode.RESULTS -> FitPro.Mode.IDLE
+        FitPro.Mode.RESULTS, FitPro.Mode.SLEEP -> FitPro.Mode.IDLE
         FitPro.Mode.IDLE -> FitPro.Mode.WARM_UP
         else -> null
     }

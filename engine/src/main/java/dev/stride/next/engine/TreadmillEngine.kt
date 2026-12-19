@@ -973,6 +973,18 @@ class TreadmillEngine(
         ) {
             return
         }
+        val sleepWakeKind = synchronized(stateLock) {
+            if (wantBoardRunning && lastBoardMode == FitPro.Mode.SLEEP) {
+                if (accumulatedMs == 0L && pausedKph == 0.0) Countdown.START else Countdown.RESUME
+            } else {
+                Countdown.NONE
+            }
+        }
+        if (sleepWakeKind != Countdown.NONE &&
+            probeKeyObjectWhileStopped(inCountdown = true, completedCountdownKind = sleepWakeKind)
+        ) {
+            return
+        }
 
         /* Phase 1: Select outbound command under stateLock (or choose Read-Then-Write ramp tick). */
         var queued: Map<FitPro.Field, Double>? = null
@@ -1024,7 +1036,22 @@ class TreadmillEngine(
                         }
                     }
 
-                    if (pendingWrite == null && startFrame == null && bm != null) {
+                    if (bm == FitPro.Mode.SLEEP && (now - activeSince) >= WAKE_WAIT_MS) {
+                        if (accumulatedMs == 0L && pausedKph == 0.0) {
+                            abortStartLocked("board stayed in sleep")
+                        } else if (session == Session.COOLDOWN) {
+                            finishFromBoardLocked("board stayed in sleep", now)
+                        } else {
+                            startStepWrite = null
+                            forcedResultsForRestart = false
+                            TreadmillLogic.enterPaused(
+                                logicVars,
+                                fromBoard = true,
+                                reason = "board stayed in sleep",
+                                nowMs = now,
+                            )
+                        }
+                    } else if (pendingWrite == null && startFrame == null && bm != null) {
                         when (val nextMode = TreadmillLogic.nextStartMode(bm)) {
                             FitPro.Mode.RESUME -> {
                                 val w = mapOf(FitPro.Field.WORKOUT_MODE to nextMode.toDouble())
@@ -1036,7 +1063,7 @@ class TreadmillEngine(
                                 val w = mapOf(FitPro.Field.WORKOUT_MODE to nextMode.toDouble())
                                 pendingWrite = w
                                 startStepWrite = w
-                                logger.info("mode: board in Results -> sending Idle before WarmUp")
+                                logger.info("mode: board in ${FitPro.Mode.name(bm)} -> sending Idle before WarmUp")
                             }
                             FitPro.Mode.WARM_UP -> {
                                 val kph = IFIT_START_KPH.coerceIn(minKph, maxKph)
@@ -1053,6 +1080,11 @@ class TreadmillEngine(
                         }
                     }
                 }
+            }
+
+            val wakeInFlight = wakeAskedAt != 0L && (now - wakeAskedAt) < WAKE_WAIT_MS
+            if (wakeInFlight && !dmk && !dmkLatched && pendingWrite == null && bm == FitPro.Mode.SLEEP) {
+                pendingWrite = mapOf(FitPro.Field.WORKOUT_MODE to FitPro.Mode.IDLE.toDouble())
             }
 
             val pw = pendingWrite
@@ -1150,14 +1182,22 @@ class TreadmillEngine(
             if (writeEpoch == epochAtSend && q != null && writes === q) {
                 pendingWrite = rest
                 if (q === startFrame) {
+                    val acceptedAt = clock.elapsedMs()
                     startFrame = null
                     wantBoardRunning = false
+                    activeSince = acceptedAt
+                    if (session == Session.WARMUP && activeWarmupMs > 0L) {
+                        phaseEndsAt = acceptedAt + activeWarmupMs
+                    }
                     val runWrite = mapOf(FitPro.Field.WORKOUT_MODE to FitPro.Mode.RUNNING.toDouble())
                     pendingWrite = runWrite
                     startStepWrite = runWrite
                     logger.info("start: board accepted WarmUp — sending Running")
                 } else if (q[FitPro.Field.WORKOUT_MODE] == FitPro.Mode.RESUME.toDouble() ||
                            q[FitPro.Field.WORKOUT_MODE] == FitPro.Mode.RUNNING.toDouble()) {
+                    if (wantBoardRunning) {
+                        activeSince = clock.elapsedMs()
+                    }
                     wantBoardRunning = false
                     startStepWrite = null
                     forcedResultsForRestart = false

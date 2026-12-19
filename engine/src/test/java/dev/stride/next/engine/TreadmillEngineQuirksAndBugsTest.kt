@@ -693,4 +693,115 @@ class TreadmillEngineQuirksAndBugsTest {
         assertEquals(FitPro.Mode.IDLE, h2.board.workoutMode)
         assertEquals(0.0, h2.board.targetKph, 1e-6)
     }
+
+    @Test
+    fun edgeCase_wakeBoard_retriesThroughTransientSleepRejections() {
+        val h = Harness()
+        h.boot()
+        h.board.enterSleep()
+        h.stepTicks(1)
+        assertEquals("asleep", h.engine.wakeState())
+
+        h.board.sleepWakeRejectionsRemaining = 3
+        h.engine.wakeBoard()
+        h.stepTicks(10)
+
+        assertEquals(FitPro.Mode.IDLE, h.board.workoutMode)
+        assertEquals("awake", h.engine.wakeState())
+    }
+
+    @Test
+    fun edgeCase_startWorkoutWhileBoardInSleep_wakesBoardAndRuns() {
+        val h = Harness()
+        h.boot()
+        h.board.enterSleep()
+        h.stepTicks(1)
+        assertEquals("asleep", h.engine.wakeState())
+
+        h.engine.startWorkout()
+        h.advanceMs(5_000L) // 3 s start countdown + SLEEP -> IDLE -> WARM_UP -> RUNNING
+
+        assertEquals(FitPro.Mode.RUNNING, h.board.workoutMode)
+        assertTrue(EngineSession.isMoving(h.engine.currentState().session))
+    }
+
+    @Test
+    fun edgeCase_startWorkoutWhileBoardStuckInSleep_abortsCleanlyAfterWakeTimeout() {
+        val h = Harness()
+        h.boot()
+        h.board.enterSleep()
+        h.stepTicks(1)
+        h.board.sleepWakeRejectionsRemaining = 100
+
+        h.engine.startWorkout()
+        h.advanceMs(TreadmillEngine.START_COUNTDOWN_MS + TreadmillEngine.WAKE_WAIT_MS + 600L)
+
+        assertEquals(EngineSession.WELCOME, h.engine.currentState().session)
+        assertEquals(FitPro.Mode.SLEEP, h.board.workoutMode)
+    }
+
+    @Test
+    fun edgeCase_resumeFromPauseWhileBoardStuckInSleep_preservesWorkoutAndReturnsToPaused() {
+        val h = Harness(warmupMs = 0L, warmupKph = 5.0)
+        h.boot()
+        h.engine.startWorkout()
+        h.advanceMs(TreadmillEngine.START_COUNTDOWN_MS + 10_000L)
+        h.engine.setSpeed(6.0)
+        h.advanceMs(10_000L)
+
+        // Pause after accumulating real workout time & distance
+        h.engine.pause()
+        h.stepTicks(2)
+        val pausedBefore = h.engine.currentState()
+        assertEquals(EngineSession.PAUSED, pausedBefore.session)
+        assertTrue("expected accumulated elapsedSec > 10", pausedBefore.elapsedSec > 10.0)
+        assertTrue("expected accumulated distanceM > 0", pausedBefore.distanceM > 0.0)
+
+        // Board enters SLEEP during long pause and refuses to wake
+        h.board.enterSleep()
+        h.stepTicks(2)
+        h.board.sleepWakeRejectionsRemaining = 100
+
+        // Resume times out on SLEEP -> must return to PAUSED with stats intact (not WELCOME / wiped)
+        h.engine.resume()
+        h.advanceMs(TreadmillEngine.START_COUNTDOWN_MS + TreadmillEngine.WAKE_WAIT_MS + 600L)
+
+        val after = h.engine.currentState()
+        assertEquals(EngineSession.PAUSED, after.session)
+        assertEquals(pausedBefore.elapsedSec, after.elapsedSec, 0.5)
+        assertEquals(pausedBefore.distanceM, after.distanceM, 1.0)
+        assertEquals(pausedBefore.resumeKph, after.resumeKph, 0.05)
+    }
+
+    @Test
+    fun edgeCase_startWorkoutDelayedInSleep_doesNotJumpElapsedAndHonorsPhysicalStop() {
+        // 1. Delayed SLEEP -> IDLE wake must not inflate elapsedSec by stationary wake time
+        val h1 = Harness(warmupMs = 60_000L, warmupKph = 3.0)
+        h1.boot()
+        h1.board.enterSleep()
+        h1.stepTicks(1)
+        h1.board.sleepWakeRejectionsRemaining = 6
+
+        h1.engine.startWorkout()
+        h1.advanceMs(TreadmillEngine.START_COUNTDOWN_MS + 3_000L)
+        val st1 = h1.engine.currentState()
+        assertEquals(EngineSession.WARMUP, st1.session)
+        assertTrue("elapsedSec should not jump by full wake wait (got ${st1.elapsedSec})", st1.elapsedSec < 2.0)
+
+        // 2. Physical STOP pressed while still waiting in SLEEP after countdown aborts cleanly
+        val h2 = Harness(warmupMs = 60_000L, warmupKph = 3.0)
+        h2.boot()
+        h2.board.enterSleep()
+        h2.stepTicks(1)
+        h2.board.sleepWakeRejectionsRemaining = 50
+
+        h2.engine.startWorkout()
+        h2.advanceMs(TreadmillEngine.START_COUNTDOWN_MS + 600L)
+        assertEquals(FitPro.Mode.SLEEP, h2.board.workoutMode)
+        h2.board.pressPhysicalStop()
+        h2.stepTicks(1)
+
+        assertEquals(EngineSession.WELCOME, h2.engine.currentState().session)
+        assertEquals(0.0, h2.board.targetKph, 1e-6)
+    }
 }

@@ -55,6 +55,7 @@ internal class FakeFitProBoard(
     var keyObjectSupportedDevice: Byte? = FitPro.Dev.TREADMILL
     var rejectDirectPauseToIdle: Boolean = true
     var rejectResumeFromPause: Boolean = false
+    var sleepWakeRejectionsRemaining: Int = 0
     /** Real USB HID interrupt IN transfers always return fixed 64-byte packets padded with 0xFF. */
     var padRepliesToHid64: Boolean = true
     /** Optional -1 centi-kph echo bias to test 3.21 vs 3.22 wire echoes. */
@@ -114,8 +115,8 @@ internal class FakeFitProBoard(
             workoutMode == FitPro.Mode.PAUSE -> {
                 workoutMode = FitPro.Mode.RESULTS
             }
-            workoutMode == FitPro.Mode.IDLE -> {
-                // Confirmed FitPro sw 83 behavior: WorkoutMode stays IDLE (1);
+            workoutMode == FitPro.Mode.IDLE || workoutMode == FitPro.Mode.SLEEP -> {
+                // Confirmed FitPro sw 83 behavior: WorkoutMode stays IDLE/SLEEP;
                 // KeyObject (field 7) reports [0..1] = 0x0001 (STOP) and [12..13] = hold duration ms.
                 pressKeyObjectCode(KEY_STOP_CODE, holdDurationMs = 240)
             }
@@ -445,6 +446,13 @@ internal class FakeFitProBoard(
                 }
                 FitPro.Mode.IDLE -> {
                     if (newMode == FitPro.Mode.RESUME) return false
+                }
+                FitPro.Mode.SLEEP -> {
+                    if (TreadmillLogic.isBoardMoving(newMode)) return false
+                    if (newMode == FitPro.Mode.IDLE && sleepWakeRejectionsRemaining > 0) {
+                        sleepWakeRejectionsRemaining--
+                        return false
+                    }
                 }
             }
         }

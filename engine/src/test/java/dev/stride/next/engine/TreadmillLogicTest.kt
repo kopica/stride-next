@@ -243,4 +243,13 @@ class TreadmillLogicTest {
         assertEquals(5.0 * TreadmillLogic.KM_PER_MI, v.pausedKph, 1e-6)
         assertEquals(mapOf(FitPro.Field.WORKOUT_MODE to FitPro.Mode.PAUSE.toDouble()), v.pendingWrite)
     }
+
+    @Test
+    fun nextStartMode_wakesSleepIntoIdle() {
+        assertEquals(FitPro.Mode.IDLE, TreadmillLogic.nextStartMode(FitPro.Mode.SLEEP))
+        assertEquals(FitPro.Mode.IDLE, TreadmillLogic.nextStartMode(FitPro.Mode.RESULTS))
+        assertEquals(FitPro.Mode.WARM_UP, TreadmillLogic.nextStartMode(FitPro.Mode.IDLE))
+        assertEquals(FitPro.Mode.RESUME, TreadmillLogic.nextStartMode(FitPro.Mode.PAUSE))
+        assertNull(TreadmillLogic.nextStartMode(FitPro.Mode.RUNNING))
+    }
 }
