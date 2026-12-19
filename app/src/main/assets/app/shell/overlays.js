@@ -110,17 +110,36 @@
   }
 
   // ---- 2. Idle Screen Sleep & Board Wake ----------------------------------
+  var deepSleeping = false;
+
   function updateSleepClock() {
-    if (!sleeping || !sleepEl) return;
+    if (!sleeping || deepSleeping || !sleepEl) return;
     var g = (global.STRIDE_APP && global.STRIDE_APP.getGlobal) ? global.STRIDE_APP.getGlobal() : {};
     var clk = sleepEl.querySelector('.ov-sleep-clock');
     if (clk) clk.textContent = global.STRIDE_I18N.formatClock(new Date(), g.clock24h !== false);
   }
 
+  function setDeepSleep(on) {
+    deepSleeping = !!on;
+    if (!sleepEl) return;
+    if (deepSleeping) sleepEl.classList.add('deep');
+    else sleepEl.classList.remove('deep');
+    var kids = sleepEl.children;
+    for (var i = 0; i < kids.length; i++) {
+      kids[i].style.opacity = deepSleeping ? '0' : '';
+    }
+  }
+
   function enterSleep() {
     if (sleeping) return;
     ensureDom();
+    // Close any open modals/dialogs cleanly before dimming the screen
+    closeConfirm();
+    if (global.STRIDE_KEYBOARD && global.STRIDE_KEYBOARD.close) global.STRIDE_KEYBOARD.close();
+    if (global.STRIDE_GLOBAL_SETTINGS && global.STRIDE_GLOBAL_SETTINGS.close) global.STRIDE_GLOBAL_SETTINGS.close();
+    if (global.STRIDE_PERSON_SETTINGS && global.STRIDE_PERSON_SETTINGS.close) global.STRIDE_PERSON_SETTINGS.close();
     sleeping = true;
+    deepSleeping = false;
     STRIDE_BRIDGE.dim(true);
     var g = (global.STRIDE_APP && global.STRIDE_APP.getGlobal) ? global.STRIDE_APP.getGlobal() : {};
     sleepEl.innerHTML =
@@ -132,9 +151,11 @@
   function wakeFromSleep() {
     if (!sleeping) return;
     sleeping = false;
+    deepSleeping = false;
     lastActivityMs = nowMs();
     STRIDE_TOUCH.suppress(500);
     STRIDE_BRIDGE.dim(false);
+    setDeepSleep(false);
     if (sleepEl) sleepEl.classList.remove('open');
     checkBoardWake();
   }
@@ -265,6 +286,8 @@
     confirm: confirmDialog,
     closeConfirm: closeConfirm,
     checkBoardWake: checkBoardWake,
+    setDeepSleep: setDeepSleep,
+    wakeFromSleep: wakeFromSleep,
     resetIdle: function () { lastActivityMs = nowMs(); }
   };
 })(window);

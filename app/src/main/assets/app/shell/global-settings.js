@@ -385,7 +385,8 @@
   function close() {
     stopPolls();
     if (global.STRIDE_KEYBOARD) global.STRIDE_KEYBOARD.close();
-    if (host) host.classList.remove('open');
+    if (!host || !host.classList.contains('open')) return;
+    host.classList.remove('open');
     if (global.STRIDE_APP) global.STRIDE_APP.refresh();
   }
 

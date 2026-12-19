@@ -7,6 +7,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -41,6 +43,9 @@ class MainActivity : Activity() {
         const val TAG = "StrideNext"
         const val SCAN_PERMISSION = 1
 
+        /** Stage 1 (dim clock at 2%) lasts this long before Stage 2 (1/255 pure black). */
+        const val DEEP_SLEEP_AFTER_DIM_MS = 2 * 60_000L
+
         // UI v2 Single-Shell entry point
         private const val UI_ENTRY_URL = "file:///android_asset/app/index.html"
     }
@@ -69,6 +74,17 @@ class MainActivity : Activity() {
 
     /** Scenario ids requested by `tools/lab/lab-run.sh` via `am start --es lab S1,S2`. */
     private val labAutostart = AtomicReference("")
+
+    /**
+     * Two-stage screen sleep (MediaTek Android 7.0 safe):
+     *   0 = awake (configured brightness)
+     *   1 = Stage 1 dim clock (0.02f)
+     *   2 = Stage 2 backlight floor (0.004f = 1/255, pure black, idle 5 Hz repaints paused;
+     *       deliberately keeps FLAG_KEEP_SCREEN_ON so the mtk-tpd touch controller stays awake)
+     */
+    @Volatile private var sleepStage = 0
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+    private val deepSleepRunnable = Runnable { enterDeepSleep() }
 
     private fun labBuildInfo(): JSONObject = JSONObject()
         .put("version", BuildConfig.VERSION_NAME)
@@ -112,8 +128,30 @@ class MainActivity : Activity() {
         override fun dimScreen(on: Boolean) {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                window.attributes = window.attributes.apply {
-                    screenBrightness = if (on) 0.02f else repo.global().brightnessFloat()
+                mainHandler.removeCallbacks(deepSleepRunnable)
+                if (on) {
+                    if (sleepStage == 0) {
+                        sleepStage = 1
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        window.attributes = window.attributes.apply {
+                            screenBrightness = 0.02f
+                        }
+                        Log.i(TAG, "sleep: stage 1 (dim clock); deep sleep in ${DEEP_SLEEP_AFTER_DIM_MS / 1000}s")
+                    }
+                    if (sleepStage == 1) {
+                        mainHandler.postDelayed(deepSleepRunnable, DEEP_SLEEP_AFTER_DIM_MS)
+                    }
+                } else {
+                    val was = sleepStage
+                    sleepStage = 0
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    window.attributes = window.attributes.apply {
+                        screenBrightness = repo.global().brightnessFloat()
+                    }
+                    if (was == 2 && ::web.isInitialized) {
+                        web.evaluateJavascript("window.STRIDE_OVERLAYS && window.STRIDE_OVERLAYS.setDeepSleep(false)", null)
+                    }
+                    if (was > 0) Log.i(TAG, "sleep: awake (from stage $was)")
                 }
             }
         }
@@ -202,7 +240,25 @@ class MainActivity : Activity() {
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
     }
 
+    private fun enterDeepSleep() {
+        if (isFinishing || isDestroyed || sleepStage != 1) return
+        val st = box.currentState()
+        if (st.hasActiveSession || st.dmk) return
+        sleepStage = 2
+        // 0.004f (~1/255) hits the hardware floor on MediaTek without truncating to 0
+        // (0.0f is treated by Android as "no override" and snaps back to system brightness).
+        // Keep FLAG_KEEP_SCREEN_ON so the touch controller stays powered to wake on tap.
+        window.attributes = window.attributes.apply {
+            screenBrightness = 0.004f
+        }
+        if (::web.isInitialized) {
+            web.evaluateJavascript("window.STRIDE_OVERLAYS && window.STRIDE_OVERLAYS.setDeepSleep(true)", null)
+        }
+        Log.i(TAG, "sleep: stage 2 (backlight floor 1/255, idle 5 Hz repaints paused)")
+    }
+
     override fun onDestroy() {
+        mainHandler.removeCallbacks(deepSleepRunnable)
         box.removeListener(boxListener)
         if (labLazy.isInitialized()) try { lab.shutdown() } catch (_: Throwable) {}
         coordinator.shutdown()
@@ -220,6 +276,21 @@ class MainActivity : Activity() {
 
     private fun pushStateOnUi(state: EngineState, usb: UsbLinkState) {
         if (isFinishing || isDestroyed || !::web.isInitialized) return
+        if (sleepStage > 0 && (state.hasActiveSession || state.dmk)) {
+            // Physical START or DMK safety key immediately wakes the console from sleep
+            mainHandler.removeCallbacks(deepSleepRunnable)
+            val was = sleepStage
+            sleepStage = 0
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            window.attributes = window.attributes.apply {
+                screenBrightness = repo.global().brightnessFloat()
+            }
+            web.evaluateJavascript("window.STRIDE_OVERLAYS && window.STRIDE_OVERLAYS.wakeFromSleep()", null)
+            Log.i(TAG, "sleep: woken by hardware event from stage $was (dmk=${state.dmk}, mode=${state.mode})")
+        } else if (sleepStage == 2) {
+            // Pause 5 Hz idle WebView repaints during Stage 2 deep sleep
+            return
+        }
         val active = coordinator.activeProfile()
         val who = active?.name.orEmpty()
         val unit = active?.effectiveSpeedUnit() ?: "kph"
@@ -228,7 +299,7 @@ class MainActivity : Activity() {
     }
 
     private fun applyBrightness() = runOnUiThread {
-        if (isFinishing || isDestroyed) return@runOnUiThread
+        if (isFinishing || isDestroyed || sleepStage > 0) return@runOnUiThread
         window.attributes = window.attributes.apply {
             screenBrightness = repo.global().brightnessFloat()
         }

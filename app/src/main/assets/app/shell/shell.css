@@ -678,6 +678,9 @@ button.down { transform: scale(.96); -webkit-transform: scale(.96); }
   background: #040509;
   z-index: 185;
 }
+.ov-sleep.deep {
+  background: #000000;
+}
 .ov-sleep-clock { font-size: 118px; font-weight: 200; color: rgba(245, 246, 248, .28); -webkit-font-feature-settings: "tnum"; font-feature-settings: "tnum"; font-variant-numeric: tabular-nums; }
 .ov-sleep-hint { margin-top: 18px; font-size: 16px; color: rgba(139, 144, 160, .42); letter-spacing: .16em; text-transform: uppercase; }
 

@@ -578,8 +578,9 @@
 
   function close() {
     stopPolls();
+    if (!host || !host.classList.contains('open')) return;
     STRIDE_BRIDGE.hrStopScan();
-    if (host) host.classList.remove('open');
+    host.classList.remove('open');
     if (global.STRIDE_APP) global.STRIDE_APP.refresh();
   }
 
