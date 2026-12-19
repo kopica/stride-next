@@ -50,12 +50,14 @@ class PhysicalLab(
 
     private val flushTick = object : Runnable {
         override fun run() {
-            flushScenario()
-            ioHandler.postDelayed(this, FLUSH_MS)
+            synchronized(lock) {
+                if (scenarioFile == null) return
+                flushScenarioLocked()
+                ioHandler.postDelayed(this, FLUSH_MS)
+            }
         }
     }
 
-    private fun mono() = android.os.SystemClock.elapsedRealtime()
     private fun wall() = System.currentTimeMillis()
     private fun safeId(s: String) = s.replace(Regex("[^A-Za-z0-9_-]"), "_").take(32).ifEmpty { "X" }
 
@@ -128,9 +130,22 @@ class PhysicalLab(
 
     /** Ends the current scenario with the UI-side result (steps, live verdict, user answer). */
     fun endScenario(id: String, resultJson: String) = synchronized(lock) {
+        val sid = safeId(id)
         val parsed = try { JSONObject(resultJson) } catch (_: Exception) { JSONObject().put("raw", resultJson.take(4000)) }
-        if (scenarioId != safeId(id)) parsed.put("warning", "end without matching begin")
-        finishScenarioLocked(parsed.put("id", safeId(id)))
+        parsed.put("id", sid)
+        if (scenarioId == null) {
+            // Skipped before labBegin (e.g. failed prerequisite or user pressed SKIP on briefing)
+            if (report != null) {
+                val nowWall = wall()
+                parsed.put("startedWall", nowWall).put("endedWall", nowWall).put("traceEvents", 0)
+                report?.optJSONArray("scenarios")?.put(parsed)
+                writeReportLocked()
+                mark("scenario-skip $sid live=${parsed.optString("live")}")
+            }
+            return
+        }
+        if (scenarioId != sid) parsed.put("warning", "end without matching begin")
+        finishScenarioLocked(parsed)
     }
 
     private fun finishScenarioLocked(result: JSONObject?) {

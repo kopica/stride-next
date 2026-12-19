@@ -131,15 +131,31 @@ class ProfileRepositoryTest {
         val alice = repo.addProfile("Alice")!!
         val bob = repo.addProfile("Bob")!!
 
-        repo.updateProfile(alice.id) { it.copy(hr = HrPrefs(source = "grips")) }
+        val customZones = HeartRateZoneConfig(
+            age = 48,
+            maxHrFormula = MaxHrFormula.TANAKA,
+            restingHr = 52,
+            calculationMethod = HrCalcMethod.KARVONEN_HRR,
+            zoneCount = 4,
+        )
+        repo.updateProfile(alice.id) { it.copy(hr = HrPrefs(source = "grips", zoneConfig = customZones)) }
         repo.pairHeartRateStrap(bob.id, "11:22:33:44:55:66", "Garmin HRM")
 
         val pairedAlice = repo.pairHeartRateStrap(alice.id, "AA:11:22:33:44:55", "Polar H10")!!
         assertEquals("auto", pairedAlice.hr.source)
         assertEquals("AA:11:22:33:44:55", pairedAlice.hr.address)
+        // Regression test: pairing a strap must preserve custom HR zone settings
+        assertEquals(48, pairedAlice.hr.zoneConfig.age)
+        assertEquals(MaxHrFormula.TANAKA, pairedAlice.hr.zoneConfig.maxHrFormula)
+        assertEquals(52, pairedAlice.hr.zoneConfig.restingHr)
+        assertEquals(HrCalcMethod.KARVONEN_HRR, pairedAlice.hr.zoneConfig.calculationMethod)
+        assertEquals(4, pairedAlice.hr.zoneConfig.zoneCount)
 
         repo.forgetHeartRateStrap(alice.id)
-        assertEquals("", repo.profileById(alice.id)!!.hr.address)
+        val afterForget = repo.profileById(alice.id)!!
+        assertEquals("", afterForget.hr.address)
+        assertEquals(48, afterForget.hr.zoneConfig.age)
+        assertEquals(HrCalcMethod.KARVONEN_HRR, afterForget.hr.zoneConfig.calculationMethod)
         assertEquals("11:22:33:44:55:66", repo.profileById(bob.id)!!.hr.address)
     }
 

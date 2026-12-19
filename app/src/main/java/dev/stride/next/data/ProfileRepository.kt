@@ -1,9 +1,9 @@
 package dev.stride.next.data
 
 import android.content.Context
-import dev.stride.next.Settings
 import dev.stride.next.data.JsonCodec.str
 import java.io.File
+import java.io.FileOutputStream
 
 /** Snapshot of legacy flat `SharedPreferences("stride_next")` used for one-time migration. */
 data class LegacySettingsSnapshot(
@@ -43,6 +43,22 @@ class AndroidConfigStore(context: Context) : ConfigStore {
 
     companion object {
         const val FILE_NAME = "app_config_v1.json"
+
+        // Legacy UI v1 SharedPreferences keys kept solely for one-time upgrade migration.
+        private const val LEGACY_PREFS_NAME = "stride_next"
+        private const val LEGACY_PEOPLE = "people"
+        private const val LEGACY_DEFAULT_WALKER = "default_walker"
+        private const val LEGACY_ALLOW_GUEST = "allow_guest"
+        private const val LEGACY_LANGUAGE = "language"
+        private const val LEGACY_WARMUP_MIN = "warmup_min"
+        private const val LEGACY_COOLDOWN_MIN = "cooldown_min"
+        private const val LEGACY_WARMUP_KPH = "warmup_kph"
+        private const val LEGACY_HR_SOURCE = "hr_source"
+        private const val LEGACY_HR_ADDR = "hr_addr"
+        private const val LEGACY_HR_NAME = "hr_name"
+        private const val LEGACY_SLEEP_MIN = "sleep_min"
+        private const val LEGACY_BRIGHTNESS = "brightness"
+        private const val LEGACY_UI_SCALE = "ui_scale"
     }
 
     private val appContext = context.applicationContext
@@ -55,61 +71,79 @@ class AndroidConfigStore(context: Context) : ConfigStore {
         null
     }
 
+    private fun writeSynced(target: File, bytes: ByteArray) {
+        FileOutputStream(target).use { fos ->
+            fos.write(bytes)
+            fos.flush()
+            try { fos.fd.sync() } catch (_: Exception) {}
+        }
+    }
+
     override fun writeDocument(json: String) {
+        val bytes = json.toByteArray(Charsets.UTF_8)
         try {
             file.parentFile?.mkdirs()
-            tmpFile.writeText(json, Charsets.UTF_8)
+            writeSynced(tmpFile, bytes)
             if (!tmpFile.renameTo(file)) {
-                file.writeText(json, Charsets.UTF_8)
+                writeSynced(file, bytes)
                 tmpFile.delete()
             }
         } catch (_: Exception) {
             // Best-effort fallback
-            try { file.writeText(json, Charsets.UTF_8) } catch (_: Exception) {}
+            try { writeSynced(file, bytes) } catch (_: Exception) {}
         }
     }
 
-    override fun readLegacySnapshot(): LegacySettingsSnapshot? {
-        val prefs = appContext.getSharedPreferences(Settings.PREFS_NAME, Context.MODE_PRIVATE)
-        if (prefs.all.isEmpty()) return null
-
-        val legacyPeople = ArrayList<LegacySettingsSnapshot.LegacyPerson>()
-        val rawPeople = prefs.getString(Settings.PEOPLE, null)
-        if (!rawPeople.isNullOrBlank()) {
-            val arr = JsonCodec.parseArray(rawPeople).orEmpty()
-            for (item in arr) {
-                @Suppress("UNCHECKED_CAST")
-                val m = item as? Map<String, Any?> ?: continue
-                val name = m.str("name", "").trim()
-                if (name.isBlank()) continue
-                legacyPeople.add(
-                    LegacySettingsSnapshot.LegacyPerson(
-                        id = m.str("id", ""),
-                        name = name,
-                        speedUnit = m.str("speed_unit", "kph"),
+    override fun readLegacySnapshot(): LegacySettingsSnapshot? = try {
+        val prefs = appContext.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.all.isEmpty()) {
+            null
+        } else {
+            val legacyPeople = ArrayList<LegacySettingsSnapshot.LegacyPerson>()
+            val rawPeople = try { prefs.getString(LEGACY_PEOPLE, null) } catch (_: ClassCastException) { null }
+            if (!rawPeople.isNullOrBlank()) {
+                val arr = JsonCodec.parseArray(rawPeople).orEmpty()
+                for (item in arr) {
+                    @Suppress("UNCHECKED_CAST")
+                    val m = item as? Map<String, Any?> ?: continue
+                    val name = m.str("name", "").trim()
+                    if (name.isBlank()) continue
+                    legacyPeople.add(
+                        LegacySettingsSnapshot.LegacyPerson(
+                            id = m.str("id", ""),
+                            name = name,
+                            speedUnit = m.str("speed_unit", "kph"),
+                        )
                     )
-                )
+                }
             }
-        }
 
-        return LegacySettingsSnapshot(
-            people = legacyPeople,
-            defaultWalker = prefs.getString(Settings.DEFAULT_WALKER, "") ?: "",
-            allowGuest = prefs.getBoolean(Settings.ALLOW_GUEST, true),
-            language = prefs.getString(Settings.LANGUAGE, AppConfigDefaults.DEFAULT_LANG)
-                ?: AppConfigDefaults.DEFAULT_LANG,
-            warmupMin = prefs.getInt(Settings.WARMUP_MIN, AppConfigDefaults.DEFAULT_WARMUP_MIN),
-            cooldownMin = prefs.getInt(Settings.COOLDOWN_MIN, AppConfigDefaults.DEFAULT_COOLDOWN_MIN),
-            warmupKph = prefs.getFloat(Settings.WARMUP_KPH, AppConfigDefaults.DEFAULT_WARMUP_KPH.toFloat()).toDouble(),
-            hrSource = prefs.getString(Settings.HR_SOURCE, AppConfigDefaults.DEFAULT_HR_SOURCE)
-                ?: AppConfigDefaults.DEFAULT_HR_SOURCE,
-            hrAddr = prefs.getString(Settings.HR_ADDR, "") ?: "",
-            hrName = prefs.getString(Settings.HR_NAME, "") ?: "",
-            sleepMin = prefs.getInt(Settings.SLEEP_MIN, AppConfigDefaults.DEFAULT_SLEEP_MIN),
-            brightness = prefs.getString(Settings.BRIGHTNESS, AppConfigDefaults.DEFAULT_BRIGHTNESS)
-                ?: AppConfigDefaults.DEFAULT_BRIGHTNESS,
-            uiScale = prefs.getInt(Settings.UI_SCALE, AppConfigDefaults.DEFAULT_UI_SCALE),
-        )
+            LegacySettingsSnapshot(
+                people = legacyPeople,
+                defaultWalker = try { prefs.getString(LEGACY_DEFAULT_WALKER, "") ?: "" } catch (_: ClassCastException) { "" },
+                allowGuest = try { prefs.getBoolean(LEGACY_ALLOW_GUEST, true) } catch (_: ClassCastException) { true },
+                language = try {
+                    prefs.getString(LEGACY_LANGUAGE, AppConfigDefaults.DEFAULT_LANG) ?: AppConfigDefaults.DEFAULT_LANG
+                } catch (_: ClassCastException) { AppConfigDefaults.DEFAULT_LANG },
+                warmupMin = try { prefs.getInt(LEGACY_WARMUP_MIN, AppConfigDefaults.DEFAULT_WARMUP_MIN) } catch (_: ClassCastException) { AppConfigDefaults.DEFAULT_WARMUP_MIN },
+                cooldownMin = try { prefs.getInt(LEGACY_COOLDOWN_MIN, AppConfigDefaults.DEFAULT_COOLDOWN_MIN) } catch (_: ClassCastException) { AppConfigDefaults.DEFAULT_COOLDOWN_MIN },
+                warmupKph = try {
+                    prefs.getFloat(LEGACY_WARMUP_KPH, AppConfigDefaults.DEFAULT_WARMUP_KPH.toFloat()).toDouble()
+                } catch (_: ClassCastException) { AppConfigDefaults.DEFAULT_WARMUP_KPH },
+                hrSource = try {
+                    prefs.getString(LEGACY_HR_SOURCE, AppConfigDefaults.DEFAULT_HR_SOURCE) ?: AppConfigDefaults.DEFAULT_HR_SOURCE
+                } catch (_: ClassCastException) { AppConfigDefaults.DEFAULT_HR_SOURCE },
+                hrAddr = try { prefs.getString(LEGACY_HR_ADDR, "") ?: "" } catch (_: ClassCastException) { "" },
+                hrName = try { prefs.getString(LEGACY_HR_NAME, "") ?: "" } catch (_: ClassCastException) { "" },
+                sleepMin = try { prefs.getInt(LEGACY_SLEEP_MIN, AppConfigDefaults.DEFAULT_SLEEP_MIN) } catch (_: ClassCastException) { AppConfigDefaults.DEFAULT_SLEEP_MIN },
+                brightness = try {
+                    prefs.getString(LEGACY_BRIGHTNESS, AppConfigDefaults.DEFAULT_BRIGHTNESS) ?: AppConfigDefaults.DEFAULT_BRIGHTNESS
+                } catch (_: ClassCastException) { AppConfigDefaults.DEFAULT_BRIGHTNESS },
+                uiScale = try { prefs.getInt(LEGACY_UI_SCALE, AppConfigDefaults.DEFAULT_UI_SCALE) } catch (_: ClassCastException) { AppConfigDefaults.DEFAULT_UI_SCALE },
+            )
+        }
+    } catch (_: Exception) {
+        null
     }
 }
 
@@ -242,8 +276,12 @@ class ProfileRepository(private val store: ConfigStore) {
     }
 
     fun updateGlobal(transform: (GlobalConfig) -> GlobalConfig): GlobalConfig = synchronized(lock) {
+        val prevLang = doc.global.language
         val next = transform(doc.global).normalized()
         doc = doc.copy(global = next)
+        if (next.language != prevLang && guest.language == prevLang) {
+            guest = guest.copy(language = next.language)
+        }
         persistLocked()
         next
     }
@@ -342,7 +380,7 @@ class ProfileRepository(private val store: ConfigStore) {
             } else {
                 p.hr.source
             }
-            p.copy(hr = HrPrefs(source = nextSource, address = cleanAddr, name = cleanName))
+            p.copy(hr = p.hr.copy(source = nextSource, address = cleanAddr, name = cleanName))
         }
     }
 

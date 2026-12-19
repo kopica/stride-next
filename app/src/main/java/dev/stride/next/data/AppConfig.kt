@@ -35,7 +35,13 @@ object AppConfigDefaults {
 
     const val SPEED_MODE_SPEED = "speed"
     const val SPEED_MODE_PACE = "pace"
+    const val SPEED_MODE_BOTH = "both"
     const val DEFAULT_SPEED_MODE = SPEED_MODE_SPEED
+
+    const val CENTER_VIEW_TRACK = "track"
+    const val CENTER_VIEW_HR = "hr"
+    const val CENTER_VIEW_HR_CHART = "hr_chart"
+    const val DEFAULT_CENTER_VIEW = CENTER_VIEW_TRACK
 
     const val HUD_TRACK = "track"
     const val HUD_PACER = "pacer"
@@ -94,8 +100,17 @@ object AppConfigDefaults {
     fun normalizeUnitSystem(raw: String?): String =
         if (raw?.trim()?.lowercase() == UNIT_IMPERIAL) UNIT_IMPERIAL else UNIT_METRIC
 
-    fun normalizeSpeedMode(raw: String?): String =
-        if (raw?.trim()?.lowercase() == SPEED_MODE_PACE) SPEED_MODE_PACE else SPEED_MODE_SPEED
+    fun normalizeSpeedMode(raw: String?): String = when (raw?.trim()?.lowercase()) {
+        SPEED_MODE_PACE -> SPEED_MODE_PACE
+        SPEED_MODE_BOTH -> SPEED_MODE_BOTH
+        else -> SPEED_MODE_SPEED
+    }
+
+    fun normalizeCenterView(raw: String?): String = when (raw?.trim()?.lowercase()) {
+        CENTER_VIEW_HR -> CENTER_VIEW_HR
+        CENTER_VIEW_HR_CHART -> CENTER_VIEW_HR_CHART
+        else -> CENTER_VIEW_TRACK
+    }
 
     fun normalizeHudId(raw: String?): String {
         val clean = raw?.trim()?.lowercase().orEmpty()
@@ -181,7 +196,7 @@ data class GlobalConfig(
     fun brightnessFloat(): Float = when (AppConfigDefaults.normalizeBrightness(brightness)) {
         AppConfigDefaults.BRIGHT_DIM -> 0.25f
         AppConfigDefaults.BRIGHT_BRIGHT -> 1.0f
-        else -> -1.0f // WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        else -> 0.65f
     }
 
     fun toMap(): Map<String, Any?> {
@@ -213,11 +228,12 @@ data class GlobalConfig(
     }
 }
 
-/** Exclusive per-person heart-rate sensor pairing and source policy. */
+/** Exclusive per-person heart-rate sensor pairing, source policy, and HR zones. */
 data class HrPrefs(
     val source: String = AppConfigDefaults.DEFAULT_HR_SOURCE,
     val address: String = "",
     val name: String = "",
+    val zoneConfig: HeartRateZoneConfig = HeartRateZoneConfig(),
 ) {
     val hasStrap: Boolean get() = address.isNotBlank()
 
@@ -225,24 +241,51 @@ data class HrPrefs(
         source = AppConfigDefaults.normalizeHrSource(source),
         address = address.trim().uppercase().take(32),
         name = name.trim().take(40),
+        zoneConfig = zoneConfig.normalized(),
     )
 
     fun toMap(): Map<String, Any?> {
         val n = normalized()
+        val zc = n.zoneConfig
         return linkedMapOf(
             "source" to n.source,
             "address" to n.address,
             "name" to n.name,
+            "zoneConfig" to zc.toMap(),
+            "zoneCount" to zc.zoneCount,
+            "zoneBounds" to HeartRateZoneEngine.computeBoundsBpm(zc),
+            "maxHr" to zc.effectiveMaxHr(),
         )
     }
 
     companion object {
         fun fromMap(map: Map<String, Any?>?): HrPrefs {
             if (map == null) return HrPrefs()
+            val zcMap = map.obj("zoneConfig")
+            val zc = if (zcMap != null) {
+                HeartRateZoneConfig.fromMap(zcMap)
+            } else {
+                // Backward compatibility with legacy flat zoneCount/zoneBounds/maxHr fields
+                val legacyCnt = map.int("zoneCount", 5).coerceIn(3, 5)
+                val legacyMax = map.int("maxHr", 190)
+                val legacyBounds = (map["zoneBounds"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList()
+                HeartRateZoneConfig(
+                    maxHrFormula = if (map["maxHr"] != null) MaxHrFormula.MANUAL else MaxHrFormula.FOX,
+                    customMaxHr = legacyMax,
+                    calculationMethod = if (legacyBounds.size == legacyCnt - 1 && HeartRateZoneEngine.isStrictlyIncreasing(legacyBounds)) {
+                        HrCalcMethod.MANUAL
+                    } else {
+                        HrCalcMethod.PERCENT_MAX
+                    },
+                    zoneCount = legacyCnt,
+                    manualBoundsBpm = legacyBounds,
+                ).normalized()
+            }
             return HrPrefs(
                 source = map.str("source", AppConfigDefaults.DEFAULT_HR_SOURCE),
                 address = map.str("address", ""),
                 name = map.str("name", ""),
+                zoneConfig = zc,
             ).normalized()
         }
     }
@@ -284,17 +327,56 @@ data class WorkoutPrefs(
     }
 }
 
+/** Lightweight summary of a completed workout stored per profile (including HR zone snapshot). */
+data class WorkoutSession(
+    val timestampMs: Long,
+    val durationSec: Int,
+    val distanceM: Double,
+    val mode: String = "free",
+    val hrMethod: String = "",
+    val hrBoundsBpm: List<Int> = emptyList(),
+    val hrZoneSecs: List<Int> = emptyList(),
+) {
+    fun toMap(): Map<String, Any?> {
+        val out = LinkedHashMap<String, Any?>()
+        out["timestampMs"] = timestampMs
+        out["durationSec"] = durationSec.coerceAtLeast(0)
+        out["distanceM"] = if (distanceM.isFinite()) distanceM.coerceAtLeast(0.0) else 0.0
+        out["mode"] = mode.ifBlank { "free" }
+        if (hrMethod.isNotBlank()) out["hrMethod"] = hrMethod
+        if (hrBoundsBpm.isNotEmpty()) out["hrBoundsBpm"] = hrBoundsBpm
+        if (hrZoneSecs.isNotEmpty()) out["hrZoneSecs"] = hrZoneSecs
+        return out
+    }
+
+    companion object {
+        fun fromMap(map: Map<String, Any?>): WorkoutSession? {
+            val ts = (map["timestampMs"] as? Number)?.toLong() ?: return null
+            val dur = map.int("durationSec", 0).coerceAtLeast(0)
+            val dist = map.dbl("distanceM", 0.0).coerceAtLeast(0.0)
+            val mode = map.str("mode", "free").ifBlank { "free" }
+            if (ts <= 0L || dur <= 0) return null
+            val bounds = (map["hrBoundsBpm"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList()
+            val zSecs = (map["hrZoneSecs"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList()
+            return WorkoutSession(ts, dur, dist, mode, map.str("hrMethod", ""), bounds, zSecs)
+        }
+    }
+}
+
 /** Complete, self-contained profile for one person using the treadmill. */
 data class UserProfile(
     val id: String,
     val name: String,
     val color: String = AppConfigDefaults.DEFAULT_AVATAR_COLOR,
+    val icon: String = "",
     val language: String = AppConfigDefaults.DEFAULT_LANG,
     val unitSystem: String = AppConfigDefaults.DEFAULT_UNIT_SYSTEM,
     val speedMode: String = AppConfigDefaults.DEFAULT_SPEED_MODE,
     val hudId: String = AppConfigDefaults.DEFAULT_HUD_ID,
+    val centerView: String = AppConfigDefaults.DEFAULT_CENTER_VIEW,
     val hr: HrPrefs = HrPrefs(),
     val workout: WorkoutPrefs = WorkoutPrefs(),
+    val history: List<WorkoutSession> = emptyList(),
     val extensions: Map<String, Any?> = emptyMap(),
 ) {
     val isGuest: Boolean get() = id == AppConfigDefaults.GUEST_ID
@@ -309,12 +391,15 @@ data class UserProfile(
     fun normalized(): UserProfile = copy(
         name = if (isGuest) name.ifBlank { "Guest" } else AppConfigDefaults.normalizeName(name),
         color = AppConfigDefaults.normalizeColor(color),
+        icon = icon.trim().take(24),
         language = AppConfigDefaults.normalizeLanguage(language),
         unitSystem = AppConfigDefaults.normalizeUnitSystem(unitSystem),
         speedMode = AppConfigDefaults.normalizeSpeedMode(speedMode),
         hudId = AppConfigDefaults.normalizeHudId(hudId),
+        centerView = AppConfigDefaults.normalizeCenterView(centerView),
         hr = hr.normalized(),
         workout = workout.normalized(),
+        history = history.sortedByDescending { it.timestampMs }.take(30),
     )
 
     fun toMap(): Map<String, Any?> {
@@ -323,13 +408,16 @@ data class UserProfile(
         out["id"] = n.id
         out["name"] = n.name
         out["color"] = n.color
+        out["icon"] = n.icon
         out["language"] = n.language
         out["unitSystem"] = n.unitSystem
         out["speedMode"] = n.speedMode
         out["hudId"] = n.hudId
+        out["centerView"] = n.centerView
         out["isGuest"] = n.isGuest
         out["hr"] = n.hr.toMap()
         out["workout"] = n.workout.toMap()
+        if (n.history.isNotEmpty()) out["history"] = n.history.map { it.toMap() }
         if (extensions.isNotEmpty()) out["extensions"] = extensions
         return out
     }
@@ -360,12 +448,19 @@ data class UserProfile(
                 id = id,
                 name = name,
                 color = map.str("color", AppConfigDefaults.DEFAULT_AVATAR_COLOR),
+                icon = map.str("icon", ""),
                 language = map.str("language", AppConfigDefaults.DEFAULT_LANG),
                 unitSystem = map.str("unitSystem", AppConfigDefaults.DEFAULT_UNIT_SYSTEM),
                 speedMode = map.str("speedMode", AppConfigDefaults.DEFAULT_SPEED_MODE),
                 hudId = map.str("hudId", AppConfigDefaults.DEFAULT_HUD_ID),
+                centerView = map.str("centerView", AppConfigDefaults.DEFAULT_CENTER_VIEW),
                 hr = HrPrefs.fromMap(map.obj("hr")),
                 workout = WorkoutPrefs.fromMap(map.obj("workout")),
+                history = (map["history"] as? List<*>)
+                    ?.mapNotNull { (it as? Map<*, *>)?.let { m ->
+                        @Suppress("UNCHECKED_CAST")
+                        WorkoutSession.fromMap(m as Map<String, Any?>)
+                    } } ?: emptyList(),
                 extensions = map.obj("extensions")?.let { LinkedHashMap(it) } ?: emptyMap(),
             ).normalized()
         }

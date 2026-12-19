@@ -18,17 +18,15 @@
     return String(name || '?').trim().slice(0, 2).toUpperCase();
   }
 
-  function hudShortLabel(hudId) {
-    var def = global.STRIDE_HUDS && global.STRIDE_HUDS.get(hudId);
-    if (def && def.nameKey) return t(def.nameKey).split(' ')[0];
-    return hudId === 'pacer' ? 'Pacer' : 'Track';
-  }
+  var GEAR_SVG =
+    '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+      '<circle cx="12" cy="12" r="3"></circle>' +
+      '<path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>' +
+    '</svg>';
 
   function usbPillInfo(usbState) {
-    if (global.STRIDE_BRIDGE && global.STRIDE_BRIDGE.isSimulated) {
-      return { cls: 'ok', text: t('usb_sim') };
-    }
-    if (usbState === 'CONNECTED') return { cls: 'ok', text: t('usb_connected') };
+    if (global.STRIDE_BRIDGE && global.STRIDE_BRIDGE.isSimulated) return null;
+    if (usbState === 'CONNECTED') return null;
     if (usbState === 'NEED_PERMISSION') return { cls: 'warn', text: t('usb_permission') };
     if (usbState === 'OPEN_FAILED') return { cls: 'err', text: t('usb_failed') };
     if (usbState === 'RELEASED') return { cls: 'warn', text: t('usb_released') };
@@ -46,12 +44,14 @@
     container.innerHTML =
       '<div class="v2-topbar">' +
         '<div class="v2-top-left">' +
-          '<div class="v2-clock" id="v2HomeClock">' + esc(clockStr) + '</div>' +
-          '<div class="v2-brand">' + esc(t('app_title')) + '</div>' +
+          '<div class="v2-brand" style="margin-left:0">' + esc(t('app_title')) + '</div>' +
         '</div>' +
+        '<div class="v2-clock v2-clock-center" id="v2HomeClock">' + esc(clockStr) + '</div>' +
         '<div class="v2-top-right">' +
-          '<div class="v2-pill ' + pill.cls + '" id="v2HomeUsb"><span class="v2-dot"></span><span>' + esc(pill.text) + '</span></div>' +
-          '<button type="button" class="v2-btn pri" id="v2HomeSettings">\u2699 ' + esc(t('btn_settings')) + '</button>' +
+          '<div class="v2-pill ' + (pill ? pill.cls : '') + '" id="v2HomeUsb" style="display:' + (pill ? 'inline-flex' : 'none') + '">' +
+            (pill ? '<span class="v2-dot"></span><span>' + esc(pill.text) + '</span>' : '') +
+          '</div>' +
+          '<button type="button" class="v2-btn v2-home-gear" id="v2HomeSettings" aria-label="' + esc(t('btn_settings')) + '">' + GEAR_SVG + '</button>' +
         '</div>' +
       '</div>' +
       '<div class="v2-home-body">' +
@@ -60,7 +60,6 @@
           '<p>' + esc(t('home_sub')) + '</p>' +
         '</div>' +
         '<div class="v2-cards" id="v2HomeCards"></div>' +
-        '<div class="v2-home-foot">' + esc(t('safety_clip_hint')) + '</div>' +
       '</div>';
 
     STRIDE_TOUCH.tap(document.getElementById('v2HomeSettings'), function () {
@@ -69,35 +68,17 @@
 
     var cardsEl = document.getElementById('v2HomeCards');
 
-    if (!profiles.length && !allowGuest) {
-      cardsEl.innerHTML =
-        '<div class="v2-empty">' +
-          '<h2>' + esc(t('home_empty_title')) + '</h2>' +
-          '<p>' + esc(t('home_empty_sub')) + '</p>' +
-          '<button type="button" class="v2-btn pri" id="v2EmptyAdd">+ ' + esc(t('btn_add_person')) + '</button>' +
-        '</div>';
-      STRIDE_TOUCH.tap(document.getElementById('v2EmptyAdd'), function () {
-        if (global.STRIDE_GLOBAL_SETTINGS) global.STRIDE_GLOBAL_SETTINGS.open('people');
-      });
-      return;
-    }
-
     for (var i = 0; i < profiles.length; i++) {
       (function (p) {
         var card = document.createElement('button');
         card.type = 'button';
         card.className = 'v2-card';
-        var hasHr = !!(p.hr && p.hr.address && p.hr.source !== 'grips');
-        var unitTag = p.unitSystem === 'imperial' ? 'mph' : 'km/h';
+        var avHtml = global.STRIDE_ICONS
+          ? global.STRIDE_ICONS.avatarContent(p, 58)
+          : esc(initials(p.name));
         card.innerHTML =
-          '<div class="v2-avatar" style="background:' + esc(p.color || '#39e0ff') + '">' + esc(initials(p.name)) + '</div>' +
-          '<div class="v2-card-name">' + esc(p.name) + '</div>' +
-          '<div class="v2-card-tags">' +
-            '<span class="v2-tag">' + esc((p.language || 'fr').toUpperCase()) + '</span>' +
-            '<span class="v2-tag">' + esc(unitTag) + '</span>' +
-            '<span class="v2-tag">' + esc(hudShortLabel(p.hudId)) + '</span>' +
-            (hasHr ? '<span class="v2-tag hr">\u2665 ' + esc(p.hr.name || 'BLE') + '</span>' : '') +
-          '</div>';
+          '<div class="v2-avatar" style="background:' + esc(p.color || '#39e0ff') + '">' + avHtml + '</div>' +
+          '<div class="v2-card-name">' + esc(p.name) + '</div>';
         STRIDE_TOUCH.tap(card, function () {
           if (global.STRIDE_APP) global.STRIDE_APP.openProfile(p.id);
         });
@@ -109,17 +90,32 @@
       var gCard = document.createElement('button');
       gCard.type = 'button';
       gCard.className = 'v2-card guest';
+      var guestAv = global.STRIDE_ICONS ? global.STRIDE_ICONS.guestSvg(58) : '?';
       gCard.innerHTML =
-        '<div class="v2-avatar" style="background:#7f92c4">?</div>' +
-        '<div class="v2-card-name">' + esc(t('guest_name')) + '</div>' +
-        '<div class="v2-card-tags">' +
-          '<span class="v2-tag">' + esc(t('guest_badge')) + '</span>' +
-        '</div>';
+        '<div class="v2-avatar guest-av">' + guestAv + '</div>' +
+        '<div class="v2-card-name">' + esc(t('guest_name')) + '</div>';
       STRIDE_TOUCH.tap(gCard, function () {
         if (global.STRIDE_APP) global.STRIDE_APP.openProfile(STRIDE_BRIDGE.GUEST_ID);
       });
       cardsEl.appendChild(gCard);
     }
+
+    var addCard = document.createElement('button');
+    addCard.type = 'button';
+    addCard.className = 'v2-card add';
+    var addLabel = t('btn_add_person');
+    addLabel = addLabel.charAt(0).toUpperCase() + addLabel.slice(1).toLowerCase();
+    addCard.innerHTML =
+      '<div class="v2-avatar add-av">+</div>' +
+      '<div class="v2-card-name">' + esc(addLabel) + '</div>';
+    STRIDE_TOUCH.tap(addCard, function () {
+      if (global.STRIDE_GLOBAL_SETTINGS && global.STRIDE_GLOBAL_SETTINGS.openAddPerson) {
+        global.STRIDE_GLOBAL_SETTINGS.openAddPerson();
+      } else if (global.STRIDE_GLOBAL_SETTINGS) {
+        global.STRIDE_GLOBAL_SETTINGS.open('people');
+      }
+    });
+    cardsEl.appendChild(addCard);
   }
 
   function updateClock(appState) {
@@ -134,6 +130,12 @@
     var el = document.getElementById('v2HomeUsb');
     if (!el) return;
     var pill = usbPillInfo(usbState);
+    if (!pill) {
+      el.style.display = 'none';
+      el.innerHTML = '';
+      return;
+    }
+    el.style.display = 'inline-flex';
     el.className = 'v2-pill ' + pill.cls;
     el.innerHTML = '<span class="v2-dot"></span><span>' + esc(pill.text) + '</span>';
   }

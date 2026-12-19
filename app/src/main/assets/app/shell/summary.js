@@ -54,8 +54,10 @@
     container.innerHTML =
       '<div class="sum-wrap">' +
         '<div class="sum-head">' +
-          '<div class="v2-avatar hub-avatar" style="background:' + esc(p.color || '#39e0ff') + '">' +
-            esc(p.isGuest ? '?' : initials(displayName)) +
+          '<div class="v2-avatar hub-avatar" style="background:' + esc(p.color || '#39e0ff') + ';color:#ffffff;margin-right:22px;margin-bottom:0">' +
+            (p.isGuest
+              ? (global.STRIDE_ICONS ? global.STRIDE_ICONS.guestSvg(42) : '?')
+              : (global.STRIDE_ICONS ? global.STRIDE_ICONS.avatarContent(p, 44) : esc(initials(displayName)))) +
           '</div>' +
           '<div>' +
             '<h1>' + esc(t('summary_title', { name: displayName })) + '</h1>' +

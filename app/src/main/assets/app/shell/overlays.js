@@ -12,8 +12,14 @@
   var wakeEl = null;
   var confirmEl = null;
 
+  function nowMs() {
+    return (global.performance && typeof global.performance.now === 'function')
+      ? global.performance.now()
+      : Date.now();
+  }
+
   var sleeping = false;
-  var lastActivityMs = Date.now();
+  var lastActivityMs = nowMs();
   var sleepTimer = null;
   var wakePoll = null;
   var lastEngine = null;
@@ -44,24 +50,51 @@
     confirmEl.id = 'v2ConfirmOverlay';
     document.body.appendChild(confirmEl);
 
-    // Track user activity to reset idle sleep timer
-    var bump = function () {
-      lastActivityMs = Date.now();
+    sleepEl.addEventListener('touchstart', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      lastActivityMs = nowMs();
       if (sleeping) wakeFromSleep();
+    }, { passive: false });
+    sleepEl.addEventListener('mousedown', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      lastActivityMs = nowMs();
+      if (sleeping) wakeFromSleep();
+    });
+
+    // Track user activity in capture phase solely to reset idle timer
+    var markActivity = function () {
+      lastActivityMs = nowMs();
     };
-    document.addEventListener('touchstart', bump, { passive: true });
-    document.addEventListener('mousedown', bump);
+    document.addEventListener('touchstart', markActivity, { capture: true, passive: true });
+    document.addEventListener('mousedown', markActivity, { capture: true });
   }
 
   // ---- 1. DMK Safety Key Overlay ------------------------------------------
+  var dmkOpen = false;
+  var dmkLang = '';
+
   function renderDmk(state) {
     ensureDom();
     var isDmk = !!(state && state.dmk);
     if (!isDmk) {
-      dmkEl.classList.remove('open');
+      if (dmkOpen) {
+        dmkOpen = false;
+        dmkLang = '';
+        dmkEl.classList.remove('open');
+      }
       return;
     }
     if (sleeping) wakeFromSleep();
+    if (global.STRIDE_TOUCH && global.STRIDE_TOUCH.stopAllSteppers) {
+      global.STRIDE_TOUCH.stopAllSteppers();
+    }
+    var curLang = (global.STRIDE_I18N && typeof global.STRIDE_I18N.lang === 'function')
+      ? global.STRIDE_I18N.lang() : '';
+    if (dmkOpen && dmkLang === curLang) return;
+    dmkOpen = true;
+    dmkLang = curLang;
     dmkEl.innerHTML =
       '<div class="ov-dmk-icon">!</div>' +
       '<h1>' + esc(t('safety_removed')) + '</h1>' +
@@ -70,7 +103,8 @@
         '<button type="button" class="v2-btn warn" id="v2AckDmk">' + esc(t('btn_key_back')) + '</button>' +
       '</div>';
     dmkEl.classList.add('open');
-    STRIDE_TOUCH.tap(document.getElementById('v2AckDmk'), function () {
+    var tapFn = STRIDE_TOUCH.tapInstant || STRIDE_TOUCH.tap;
+    tapFn(document.getElementById('v2AckDmk'), function () {
       STRIDE_BRIDGE.ackDmk();
     });
   }
@@ -98,7 +132,7 @@
   function wakeFromSleep() {
     if (!sleeping) return;
     sleeping = false;
-    lastActivityMs = Date.now();
+    lastActivityMs = nowMs();
     STRIDE_TOUCH.suppress(500);
     STRIDE_BRIDGE.dim(false);
     if (sleepEl) sleepEl.classList.remove('open');
@@ -122,6 +156,29 @@
       if (typeof onDone === 'function') onDone();
     }
 
+    function startWakePoll() {
+      clearInterval(wakePoll);
+      var startedAt = nowMs();
+      wakePoll = setInterval(function () {
+        var s = STRIDE_BRIDGE.wakeState();
+        if (s === 'awake') {
+          finish();
+        } else if (s === 'unreachable') {
+          clearInterval(wakePoll);
+          wakePoll = null;
+          drawWake('unreachable');
+        } else if (s === 'asleep') {
+          clearInterval(wakePoll);
+          wakePoll = null;
+          drawWake('asleep');
+        } else if (nowMs() - startedAt > 12000) {
+          clearInterval(wakePoll);
+          wakePoll = null;
+          drawWake('unreachable');
+        }
+      }, 300);
+    }
+
     function drawWake(curState) {
       var h = curState === 'waking' ? t('sleep_waking_h')
         : (curState === 'unreachable' ? t('sleep_unreach_h') : t('sleep_asleep_h'));
@@ -134,18 +191,17 @@
         '</div>';
       wakeEl.innerHTML = '<h1>' + esc(h) + '</h1><p>' + esc(p) + '</p>' + btns;
       wakeEl.classList.add('open');
+      STRIDE_TOUCH.suppress(350);
+      if (curState === 'waking') {
+        startWakePoll();
+        return;
+      }
       var go = document.getElementById('v2WakeGo');
       var no = document.getElementById('v2WakeNo');
       if (go) {
         STRIDE_TOUCH.tap(go, function () {
           STRIDE_BRIDGE.wakeBoard();
           drawWake('waking');
-          clearInterval(wakePoll);
-          wakePoll = setInterval(function () {
-            var s = STRIDE_BRIDGE.wakeState();
-            if (s === 'awake') finish();
-            else if (s === 'unreachable') { clearInterval(wakePoll); drawWake('unreachable'); }
-          }, 300);
         });
       }
       if (no) STRIDE_TOUCH.tap(no, finish);
@@ -167,13 +223,19 @@
       var activeMode = lastEngine && (lastEngine.mode === 'warmup' || lastEngine.mode === 'running' || lastEngine.mode === 'paused' || lastEngine.mode === 'cooldown');
       if (lastEngine && (activeMode || lastEngine.dmk)) return;
       if (global.STRIDE_LAB && global.STRIDE_LAB.active && global.STRIDE_LAB.active()) return;
-      if (Date.now() - lastActivityMs >= mins * 60000) {
+      if (nowMs() - lastActivityMs >= mins * 60000) {
         enterSleep();
       }
     }, 5000);
   }
 
   // ---- 3. Reusable Confirmation Dialog ------------------------------------
+  function closeConfirm() {
+    if (!confirmEl) return;
+    confirmEl.classList.remove('open');
+    confirmEl.innerHTML = '';
+  }
+
   function confirmDialog(message, onConfirm, isDanger) {
     ensureDom();
     confirmEl.innerHTML =
@@ -185,13 +247,9 @@
         '</div>' +
       '</div>';
     confirmEl.classList.add('open');
-    STRIDE_TOUCH.tap(document.getElementById('v2ConfNo'), function () {
-      confirmEl.classList.remove('open');
-      confirmEl.innerHTML = '';
-    });
+    STRIDE_TOUCH.tap(document.getElementById('v2ConfNo'), closeConfirm);
     STRIDE_TOUCH.tap(document.getElementById('v2ConfYes'), function () {
-      confirmEl.classList.remove('open');
-      confirmEl.innerHTML = '';
+      closeConfirm();
       if (typeof onConfirm === 'function') onConfirm();
     });
   }
@@ -205,7 +263,8 @@
   global.STRIDE_OVERLAYS = {
     onEngineState: onEngineState,
     confirm: confirmDialog,
+    closeConfirm: closeConfirm,
     checkBoardWake: checkBoardWake,
-    resetIdle: function () { lastActivityMs = Date.now(); }
+    resetIdle: function () { lastActivityMs = nowMs(); }
   };
 })(window);

@@ -119,7 +119,7 @@
 
   /* ---------------- DOM ---------------- */
   var CSS = [
-    '.lx-bar{position:absolute;top:0;left:0;width:1280px;height:72px;z-index:110;display:none;align-items:center;padding:0 18px;box-sizing:border-box;background:#2a1450;border-bottom:3px solid #ff9d3c;color:#fff;font-family:"Helvetica Neue",Arial,sans-serif}',
+    '.lx-bar{position:absolute;top:0;left:0;width:100%;height:72px;z-index:110;display:none;align-items:center;padding:0 18px;box-sizing:border-box;background:#2a1450;border-bottom:3px solid #ff9d3c;color:#fff;font-family:"Helvetica Neue",Arial,sans-serif}',
     '.lx-bar.on{display:flex}',
     '.lx-chip{flex:none;padding:6px 12px;border-radius:12px;border:2px solid #ff9d3c;color:#ff9d3c;font-size:14px;letter-spacing:.12em;margin-right:16px;white-space:nowrap}',
     '.lx-say{flex:1;font-size:22px;line-height:1.15;overflow:hidden}',
@@ -131,7 +131,7 @@
     '.lx-b.pri{border-color:#5dff9b;color:#5dff9b;background:rgba(93,255,155,.12)}',
     '.lx-b.warn{border-color:#ff5c7a;color:#ff5c7a}',
     '.lx-b.down{transform:scale(.96)}',
-    '.lx-ov{position:absolute;top:0;left:0;width:1280px;height:800px;z-index:140;display:none;background:rgba(5,11,31,.97);color:#eaf0ff;font-family:"Helvetica Neue",Arial,sans-serif;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:40px;box-sizing:border-box}',
+    '.lx-ov{position:absolute;top:0;left:0;width:100%;height:100%;z-index:140;display:none;background:rgba(5,11,31,.97);color:#eaf0ff;font-family:"Helvetica Neue",Arial,sans-serif;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:40px;box-sizing:border-box}',
     '.lx-ov.on{display:flex}',
     '.lx-ov h1{font-size:40px;font-weight:300;margin:0}',
     '.lx-ov p{font-size:20px;color:#9fb0dd;margin:14px 0 0;max-width:980px;line-height:1.4}',

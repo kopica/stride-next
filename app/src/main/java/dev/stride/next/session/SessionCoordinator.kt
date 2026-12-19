@@ -123,6 +123,19 @@ class SessionCoordinator(
         updated
     }
 
+    /** Reconnects [profileId]'s paired BLE monitor, or does nothing if already connected or inactive. */
+    fun reconnectHrForProfile(profileId: String): Boolean = synchronized(lock) {
+        if (activeProfileId != profileId) return false
+        val p = repo.profileById(profileId) ?: return false
+        val addr = p.hr.address
+        if (addr.isBlank() || p.hr.source == AppConfigDefaults.HR_GRIPS) return false
+        if (hr.connected && hr.activeAddress().equals(addr, ignoreCase = true)) return false
+        hr.disconnect()
+        box.reportExternalHeartRate(0)
+        hr.connect(addr)
+        true
+    }
+
     /** Forgets the paired BLE heart-rate strap for [profileId] only. */
     fun forgetStrapForProfile(profileId: String): UserProfile? = synchronized(lock) {
         val updated = repo.forgetHeartRateStrap(profileId) ?: return null
@@ -139,7 +152,7 @@ class SessionCoordinator(
      * [TreadmillBox] ONLY when the currently active profile actually expects BLE HR.
      * Prevents ghost readings after disconnect or while on Home / `grips`-only profiles.
      */
-    fun onExternalBpm(bpm: Int) {
+    fun onExternalBpm(bpm: Int) = synchronized(lock) {
         val profile = activeProfile()
         if (profile == null ||
             profile.hr.source == AppConfigDefaults.HR_GRIPS ||
@@ -150,7 +163,7 @@ class SessionCoordinator(
         }
         // Only accept readings from the active person's own strap
         val activeAddr = hr.activeAddress()
-        if (activeAddr.isNotBlank() && !activeAddr.equals(profile.hr.address, ignoreCase = true)) {
+        if (!activeAddr.equals(profile.hr.address, ignoreCase = true)) {
             box.reportExternalHeartRate(0)
             return
         }
@@ -194,12 +207,13 @@ class SessionCoordinator(
             activeProfileId == profile?.id &&
             hr.activeAddress().equals(pairedAddr, ignoreCase = true)
 
+        val isConnected = isBound && hr.connected
         val map = linkedMapOf<String, Any?>(
             "available" to hr.available,
             "scanning" to hr.scanning,
-            "connected" to (isBound && hr.connected),
-            "bpm" to (if (isBound) hr.bpm() else 0),
-            "battery" to (if (isBound) hr.battery else -1),
+            "connected" to isConnected,
+            "bpm" to (if (isConnected) hr.bpm() else 0),
+            "battery" to (if (isConnected) hr.battery else -1),
             "source" to (profile?.hr?.source ?: AppConfigDefaults.DEFAULT_HR_SOURCE),
             "name" to pairedName,
             "address" to pairedAddr,

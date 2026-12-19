@@ -108,7 +108,9 @@
         var left = document.createElement('div');
         left.className = 'sx-person-left';
         left.innerHTML =
-          '<div class="sx-mini-av" style="background:' + esc(p.color || '#39e0ff') + '">' + esc(initials(p.name)) + '</div>' +
+          '<div class="sx-mini-av" style="background:' + esc(p.color || '#39e0ff') + '">' +
+            (global.STRIDE_ICONS ? global.STRIDE_ICONS.avatarContent(p, 20) : esc(initials(p.name))) +
+          '</div>' +
           '<div>' +
             '<div class="sx-rl">' + esc(p.name) + '</div>' +
             '<div class="sx-rd">' + esc((p.language || 'fr').toUpperCase()) + ' · ' + esc(unitTxt) + ' · ' + esc(p.hudId || 'track') + esc(hrTxt) + '</div>' +
@@ -222,7 +224,7 @@
       });
 
     segRow(box, t('gs_ui_scale'), t('gs_ui_scale_desc'), g.uiScale || 100,
-      [[85, '85%'], [95, '95%'], [100, '100%'], [110, '110%'], [120, '120%']],
+      [[85, '85%'], [95, '95%'], [100, '100%'], [110, '110%'], [120, '120%'], [125, '125%']],
       function (v) {
         var st = STRIDE_BRIDGE.saveGlobal({ uiScale: Number(v) });
         if (st && global.STRIDE_APP) global.STRIDE_APP.syncState(st);
@@ -387,7 +389,28 @@
     if (global.STRIDE_APP) global.STRIDE_APP.refresh();
   }
 
-  var api = { open: open, close: close, render: render };
+  function openAddPerson() {
+    var state = (global.STRIDE_APP && global.STRIDE_APP.getState)
+      ? global.STRIDE_APP.getState()
+      : STRIDE_BRIDGE.getAppState();
+    var profiles = (state && state.profiles) || [];
+    var nextColor = STRIDE_KEYBOARD.PALETTE[profiles.length % STRIDE_KEYBOARD.PALETTE.length];
+    STRIDE_KEYBOARD.open({
+      title: t('gs_add_title'),
+      initialValue: '',
+      showColors: true,
+      initialColor: nextColor,
+      onSubmit: function (name, color) {
+        var res = STRIDE_BRIDGE.createProfile(name, color);
+        if (!res || !res.ok) return t('gs_name_error');
+        if (global.STRIDE_APP) global.STRIDE_APP.syncState(res.state);
+        if (host && host.classList.contains('open')) render();
+        return null;
+      }
+    });
+  }
+
+  var api = { open: open, close: close, render: render, openAddPerson: openAddPerson };
   global.STRIDE_GLOBAL_SETTINGS = api;
   // Compatibility alias so `stride-lab.js` can close settings when starting tests
   global.STRIDE_SETTINGS = api;

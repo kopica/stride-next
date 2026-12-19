@@ -10,6 +10,7 @@ import dev.stride.next.data.JsonCodec.int
 import dev.stride.next.data.JsonCodec.str
 import dev.stride.next.data.ProfileRepository
 import dev.stride.next.data.UserProfile
+import dev.stride.next.data.WorkoutSession
 import dev.stride.next.session.SessionCoordinator
 import java.util.Locale
 
@@ -175,9 +176,33 @@ class AppBridge(
             ?: return actionResultJson(ok = false, error = "invalid_json", profile = null)
 
         val updated = repo.updateProfile(id) { p ->
+            val curZc = p.hr.zoneConfig
+            val zcPatch = patch["hrZoneConfig"] as? Map<*, *>
+            val nextZc = if (zcPatch != null) {
+                @Suppress("UNCHECKED_CAST")
+                val zm = zcPatch as Map<String, Any?>
+                val manualRaw = if ("manualBoundsBpm" in zm) {
+                    (zm["manualBoundsBpm"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: curZc.manualBoundsBpm
+                } else {
+                    curZc.manualBoundsBpm
+                }
+                curZc.copy(
+                    age = if ("age" in zm) zm.int("age", curZc.age) else curZc.age,
+                    maxHrFormula = if ("maxHrFormula" in zm) dev.stride.next.data.MaxHrFormula.parse(zm.str("maxHrFormula", curZc.maxHrFormula.name)) else curZc.maxHrFormula,
+                    customMaxHr = if ("customMaxHr" in zm) zm.int("customMaxHr", curZc.customMaxHr) else curZc.customMaxHr,
+                    restingHr = if ("restingHr" in zm) zm.int("restingHr", curZc.restingHr) else curZc.restingHr,
+                    lthr = if ("lthr" in zm) zm.int("lthr", curZc.lthr) else curZc.lthr,
+                    calculationMethod = if ("calculationMethod" in zm) dev.stride.next.data.HrCalcMethod.parse(zm.str("calculationMethod", curZc.calculationMethod.name)) else curZc.calculationMethod,
+                    zoneCount = if ("zoneCount" in zm) zm.int("zoneCount", curZc.zoneCount) else curZc.zoneCount,
+                    manualBoundsBpm = manualRaw,
+                ).normalized()
+            } else {
+                curZc
+            }
             val nextHr = p.hr.copy(
                 source = if ("hrSource" in patch) patch.str("hrSource", p.hr.source) else p.hr.source,
-            )
+                zoneConfig = nextZc,
+            ).normalized()
             val nextWorkout = p.workout.copy(
                 warmupMin = if ("warmupMin" in patch) patch.int("warmupMin", p.workout.warmupMin) else p.workout.warmupMin,
                 warmupKph = if ("warmupKph" in patch) patch.dbl("warmupKph", p.workout.warmupKph) else p.workout.warmupKph,
@@ -186,10 +211,12 @@ class AppBridge(
             p.copy(
                 name = if ("name" in patch) patch.str("name", p.name) else p.name,
                 color = if ("color" in patch) patch.str("color", p.color) else p.color,
+                icon = if ("icon" in patch) patch.str("icon", p.icon) else p.icon,
                 language = if ("language" in patch) patch.str("language", p.language) else p.language,
                 unitSystem = if ("unitSystem" in patch) patch.str("unitSystem", p.unitSystem) else p.unitSystem,
                 speedMode = if ("speedMode" in patch) patch.str("speedMode", p.speedMode) else p.speedMode,
                 hudId = if ("hudId" in patch) patch.str("hudId", p.hudId) else p.hudId,
+                centerView = if ("centerView" in patch) patch.str("centerView", p.centerView) else p.centerView,
                 hr = nextHr,
                 workout = nextWorkout,
             )
@@ -220,6 +247,7 @@ class AppBridge(
     @JavascriptInterface fun hrScan() = host.requestHrScan()
     @JavascriptInterface fun hrStopScan() = coordinator.stopHrScan()
     @JavascriptInterface fun hrFound(): String = coordinator.hrFoundJson()
+    @JavascriptInterface fun hrReconnect(profileId: String): Boolean = coordinator.reconnectHrForProfile(profileId)
 
     @JavascriptInterface
     fun hrPairForProfile(profileId: String, address: String, name: String): String {
@@ -259,6 +287,31 @@ class AppBridge(
     @JavascriptInterface fun pause() = box.pauseBelt()
     @JavascriptInterface fun resume() = box.resumeBelt()
     @JavascriptInterface fun endWorkout() = coordinator.endActiveWorkout()
+
+    @JavascriptInterface
+    fun recordSession(durationSec: Int, distanceM: Double, mode: String, hrSnapshotJson: String): String {
+        val activeId = coordinator.activeProfileId() ?: return actionResultJson(false, "no_profile", null)
+        if (activeId == AppConfigDefaults.GUEST_ID || durationSec < 10) {
+            return actionResultJson(false, "ignored", null)
+        }
+        val snap = if (hrSnapshotJson.isNotBlank()) JsonCodec.parseObject(hrSnapshotJson) else null
+        val hrMethod = snap?.str("method", "") ?: ""
+        val hrBounds = (snap?.get("boundsBpm") as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList()
+        val hrSecs = (snap?.get("zoneSecs") as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList()
+        val session = WorkoutSession(
+            timestampMs = System.currentTimeMillis(),
+            durationSec = durationSec,
+            distanceM = distanceM,
+            mode = mode.ifBlank { "free" },
+            hrMethod = hrMethod,
+            hrBoundsBpm = hrBounds,
+            hrZoneSecs = hrSecs,
+        )
+        val updated = repo.updateProfile(activeId) { p ->
+            p.copy(history = (listOf(session) + p.history).take(30))
+        }
+        return actionResultJson(ok = updated != null, error = if (updated == null) "not_found" else "", profile = updated)
+    }
     @JavascriptInterface fun end() = coordinator.endActiveWorkout()
     @JavascriptInterface fun home() = box.home()
     @JavascriptInterface fun speed(delta: Double) = box.stepSpeed(delta)
@@ -339,123 +392,4 @@ class AppBridge(
     @JavascriptInterface fun labEnd(id: String, resultJson: String) = host.labEnd(id, resultJson)
     @JavascriptInterface fun labFinish(summaryJson: String): String = host.labFinish(summaryJson)
     @JavascriptInterface fun labReports(): String = host.labReports()
-
-    // =========================================================================
-    // Legacy v1 Compatibility Shims (keeps assets/ui/index.html working in Step 2)
-    // =========================================================================
-
-    @JavascriptInterface
-    fun setWalker(name: String) {
-        val clean = name.trim()
-        if (clean.isEmpty() || clean.equals("Guest", ignoreCase = true)) {
-            coordinator.selectProfile(AppConfigDefaults.GUEST_ID)
-            return
-        }
-        val match = repo.profiles().firstOrNull { it.name.equals(clean, ignoreCase = true) }
-        if (match != null) {
-            coordinator.selectProfile(match.id)
-        } else {
-            coordinator.selectProfile(AppConfigDefaults.GUEST_ID)
-        }
-    }
-
-    @JavascriptInterface
-    fun setSpeedUnit(unit: String) {
-        val targetId = coordinator.activeProfileId() ?: AppConfigDefaults.GUEST_ID
-        val (uSys, sMode) = when (unit.trim().lowercase()) {
-            "mph" -> AppConfigDefaults.UNIT_IMPERIAL to AppConfigDefaults.SPEED_MODE_SPEED
-            "pace" -> AppConfigDefaults.UNIT_METRIC to AppConfigDefaults.SPEED_MODE_PACE
-            else -> AppConfigDefaults.UNIT_METRIC to AppConfigDefaults.SPEED_MODE_SPEED
-        }
-        repo.updateProfile(targetId) { it.copy(unitSystem = uSys, speedMode = sMode) }
-    }
-
-    @JavascriptInterface
-    fun settingsJson(): String {
-        val g = repo.global()
-        val active = coordinator.activeProfile()
-        val peopleArr = repo.profiles().map { p ->
-            linkedMapOf(
-                "id" to p.id,
-                "name" to p.name,
-                "speed_unit" to p.effectiveSpeedUnit(),
-            )
-        }
-        val out = linkedMapOf<String, Any?>(
-            "people" to peopleArr,
-            "default_walker" to "",
-            "allow_guest" to g.allowGuest,
-            "language" to coordinator.activeLanguage(),
-            "warmup_min" to (active?.workout?.warmupMin ?: AppConfigDefaults.DEFAULT_WARMUP_MIN),
-            "cooldown_min" to (active?.workout?.cooldownMin ?: AppConfigDefaults.DEFAULT_COOLDOWN_MIN),
-            "warmup_kph" to (active?.workout?.warmupKph ?: AppConfigDefaults.DEFAULT_WARMUP_KPH),
-            "hr_source" to (active?.hr?.source ?: AppConfigDefaults.DEFAULT_HR_SOURCE),
-            "hr_addr" to (active?.hr?.address ?: ""),
-            "hr_name" to (active?.hr?.name ?: ""),
-            "sleep_min" to g.sleepMin,
-            "brightness" to g.brightness,
-            "ui_scale" to g.uiScale,
-        )
-        return JsonCodec.stringify(out)
-    }
-
-    @JavascriptInterface
-    fun saveSetting(key: String, value: String) {
-        when (key) {
-            "language" -> saveGlobalJson(JsonCodec.stringify(mapOf("language" to value)))
-            "allow_guest" -> saveGlobalJson(JsonCodec.stringify(mapOf("allowGuest" to value.toBoolean())))
-            "brightness" -> saveGlobalJson(JsonCodec.stringify(mapOf("brightness" to value)))
-            "sleep_min" -> value.toIntOrNull()?.let { saveGlobalJson(JsonCodec.stringify(mapOf("sleepMin" to it))) }
-            "ui_scale" -> value.toIntOrNull()?.let { saveGlobalJson(JsonCodec.stringify(mapOf("uiScale" to it))) }
-            "warmup_min" -> {
-                val id = coordinator.activeProfileId() ?: AppConfigDefaults.GUEST_ID
-                value.toIntOrNull()?.let { saveProfileJson(id, JsonCodec.stringify(mapOf("warmupMin" to it))) }
-            }
-            "cooldown_min" -> {
-                val id = coordinator.activeProfileId() ?: AppConfigDefaults.GUEST_ID
-                value.toIntOrNull()?.let { saveProfileJson(id, JsonCodec.stringify(mapOf("cooldownMin" to it))) }
-            }
-            "warmup_kph" -> {
-                val id = coordinator.activeProfileId() ?: AppConfigDefaults.GUEST_ID
-                value.toDoubleOrNull()?.let { saveProfileJson(id, JsonCodec.stringify(mapOf("warmupKph" to it))) }
-            }
-            "hr_source" -> {
-                val id = coordinator.activeProfileId() ?: AppConfigDefaults.GUEST_ID
-                saveProfileJson(id, JsonCodec.stringify(mapOf("hrSource" to value)))
-            }
-        }
-    }
-
-    @JavascriptInterface
-    fun addPerson(name: String): String {
-        repo.addProfile(name)
-        return settingsJson()
-    }
-
-    @JavascriptInterface
-    fun removePerson(name: String): String {
-        val target = repo.profiles().firstOrNull { it.name == name }
-        if (target != null && repo.removeProfile(target.id)) {
-            coordinator.onProfileRemoved(target.id)
-        }
-        return settingsJson()
-    }
-
-    @JavascriptInterface
-    fun resetSettings(): String {
-        resetGlobal(keepProfiles = true)
-        return settingsJson()
-    }
-
-    @JavascriptInterface
-    fun hrPair(address: String, name: String) {
-        val id = coordinator.activeProfileId() ?: AppConfigDefaults.GUEST_ID
-        coordinator.pairStrapForProfile(id, address, name)
-    }
-
-    @JavascriptInterface
-    fun hrForget() {
-        val id = coordinator.activeProfileId() ?: AppConfigDefaults.GUEST_ID
-        coordinator.forgetStrapForProfile(id)
-    }
 }

@@ -88,8 +88,14 @@
     var pauseOv = document.createElement('div');
     pauseOv.className = 'hud-ov';
     pauseOv.innerHTML =
-      '<div class="hud-pause-title">' + esc(t('workout_paused')) + '</div>' +
-      '<div class="hud-pause-sub" data-el="pauseSub"></div>' +
+      '<div class="hud-pause-body">' +
+        '<div class="hud-pause-title">' + esc(t('workout_paused')) + '</div>' +
+        '<div class="hud-pause-sub" data-el="pauseSub"></div>' +
+        '<div class="hud-pause-actions">' +
+          '<button type="button" class="v2-btn good" data-el="btnResume">\u25b6 ' + esc(t('btn_resume')) + '</button>' +
+          '<button type="button" class="v2-btn warn" data-el="btnEnd">' + esc(t('btn_end_workout')) + '</button>' +
+        '</div>' +
+      '</div>' +
       '<div class="hud-resume-box">' +
         '<div class="hud-resume-lbl" data-el="resLbl"></div>' +
         '<div class="hud-resume-row">' +
@@ -97,26 +103,29 @@
           '<div class="hud-resume-val" data-el="resVal">0.0</div>' +
           '<button type="button" class="hud-step-btn" data-el="resUp">+</button>' +
         '</div>' +
-      '</div>' +
-      '<div class="hud-pause-actions">' +
-        '<button type="button" class="v2-btn good" data-el="btnResume">\u25b6 ' + esc(t('btn_resume')) + '</button>' +
-        '<button type="button" class="v2-btn warn" data-el="btnEnd">' + esc(t('btn_end_workout')) + '</button>' +
       '</div>';
     rootEl.appendChild(pauseOv);
 
     var lastState = null;
     var lastProfile = null;
+    var optimisticResumeKph = null;
+    var resumeLockUntil = 0;
     var limits = STRIDE_BRIDGE.boardLimits();
 
     function adjustResume(sign, isCoarse) {
       if (!lastState || !lastProfile) return;
       var steps = STRIDE_UNITS.speedStepsKph(lastProfile);
       var delta = sign * (isCoarse ? steps.coarse : steps.fine);
-      var next = (lastState.resumeKph || limits.minKph || 1.6) + delta;
+      var base = (optimisticResumeKph != null && Date.now() < resumeLockUntil)
+        ? optimisticResumeKph
+        : (lastState.resumeKph || limits.minKph || 1.6);
+      var next = base + delta;
       var lo = limits.minKph || 1.6;
       var hi = limits.maxKph || 16.0;
       if (next < lo) next = lo;
       if (next > hi) next = hi;
+      optimisticResumeKph = next;
+      resumeLockUntil = Date.now() + 500;
       lastState.resumeKph = next;
       actions.setResumeSpeed(next);
       var rv = pauseOv.querySelector('[data-el="resVal"]');
@@ -149,10 +158,15 @@
             t('belt_stopped') + ' · ' + STRIDE_UNITS.mmss(s.elapsedSec) + ' · ' + dist.value + ' ' + dist.unit;
           pauseOv.querySelector('[data-el="resLbl"]').textContent =
             t('resume_speed_note', { unit: STRIDE_UNITS.speedUnit(profile) });
+          var shownResume = (optimisticResumeKph != null && Date.now() < resumeLockUntil)
+            ? optimisticResumeKph
+            : s.resumeKph;
           pauseOv.querySelector('[data-el="resVal"]').textContent =
-            STRIDE_UNITS.speedNumber(s.resumeKph, profile);
+            STRIDE_UNITS.speedNumber(shownResume, profile);
           pauseOv.classList.add('open');
         } else {
+          optimisticResumeKph = null;
+          resumeLockUntil = 0;
           pauseOv.classList.remove('open');
         }
       }

@@ -17,6 +17,7 @@
   var activeTab = 'display';
   var targetProfileId = null;
   var hrPoll = null;
+  var hrAdvancedOpen = false;
 
   var FALLBACK_HUDS = [
     {
@@ -205,6 +206,30 @@
       }
       colRow.appendChild(swBox);
       box.appendChild(colRow);
+
+      var iconRow = document.createElement('div');
+      iconRow.className = 'sx-row';
+      iconRow.innerHTML = '<div class="sx-rl">' + esc(t('ps_icon_row')) + '</div>';
+      var iconBox = document.createElement('div');
+      iconBox.className = 'ps-icons';
+      var icons = (global.STRIDE_ICONS && global.STRIDE_ICONS.list) ? global.STRIDE_ICONS.list : [];
+      var curIcon = p.icon || '';
+      for (var ic = 0; ic < icons.length; ic++) {
+        (function (def) {
+          var ib = document.createElement('button');
+          ib.type = 'button';
+          ib.className = 'ps-icon-btn' + (curIcon === def.id ? ' on' : '');
+          if (def.id === '') {
+            ib.textContent = global.STRIDE_ICONS.initials(p.name);
+          } else {
+            ib.innerHTML = global.STRIDE_ICONS.svg(def.id, 22);
+          }
+          STRIDE_TOUCH.tap(ib, function () { savePatch({ icon: def.id }); });
+          iconBox.appendChild(ib);
+        })(icons[ic]);
+      }
+      iconRow.appendChild(iconBox);
+      box.appendChild(iconRow);
     }
   }
 
@@ -215,35 +240,29 @@
       [['metric', t('unit_metric_label')], ['imperial', t('unit_imperial_label')]],
       function (v) { savePatch({ unitSystem: v }); });
     segRow(box, t('ps_speed_mode'), '', p.speedMode || 'speed',
-      [['speed', t('speed_mode_speed')], ['pace', t('speed_mode_pace')]],
+      [['speed', t('speed_mode_speed')], ['pace', t('speed_mode_pace')], ['both', t('speed_mode_both')]],
       function (v) { savePatch({ speedMode: v }); });
   }
 
-  // ---- Tab 3: Exclusive Personal Heartbeat BLE Monitor --------------------
-  function renderHr(box, p) {
-    var name = displayName(p);
+  function renderHrBleSection(bleBox, p) {
+    if (!bleBox || !p) return;
     var st = STRIDE_BRIDGE.hrStatusForProfile(p.id) || {};
-    var hrSrc = (p.hr && p.hr.source) ? p.hr.source : 'auto';
-    box.innerHTML = '<div class="sx-sub">' + esc(t('ps_hr_sub', { name: name })) + '</div>';
-
-    segRow(box, t('ps_hr_source'), '', hrSrc,
-      [['auto', t('hr_auto')], ['strap', t('hr_strap')], ['grips', t('hr_grips')]],
-      function (v) { savePatch({ hrSource: v }); });
+    bleBox.innerHTML = '';
 
     var g1 = document.createElement('div');
     g1.className = 'sx-group';
     g1.textContent = t('hr_paired_group');
-    box.appendChild(g1);
+    bleBox.appendChild(g1);
 
     var pairedRow = document.createElement('div');
     pairedRow.className = 'sx-row';
     if (st.address) {
       var desc = (st.connected ? t('hub_hr_connected') : t('hub_hr_searching')) +
-        (st.bpm > 0 ? ' · ' + st.bpm + ' bpm' : '') +
-        (st.battery >= 0 ? ' · ' + st.battery + '%' : '');
+        (st.bpm > 0 ? ' \u00b7 ' + st.bpm + ' bpm' : '') +
+        (st.battery >= 0 ? ' \u00b7 ' + st.battery + '%' : '');
       pairedRow.innerHTML =
         '<div><div class="sx-rl">' + esc(st.name || st.address) + '</div>' +
-        '<div class="sx-rd">' + esc(st.address) + ' · ' + esc(desc) + '</div></div>';
+        '<div class="sx-rd">' + esc(st.address) + ' \u00b7 ' + esc(desc) + '</div></div>';
       var fg = document.createElement('button');
       fg.type = 'button';
       fg.className = 'sx-btn warn';
@@ -251,13 +270,13 @@
       STRIDE_TOUCH.tap(fg, function () {
         var res = STRIDE_BRIDGE.hrForgetForProfile(p.id);
         if (res && res.state && global.STRIDE_APP) global.STRIDE_APP.syncState(res.state, true);
-        render();
+        renderHrBleSection(bleBox, currentProfile() || p);
       });
       pairedRow.appendChild(fg);
     } else {
       pairedRow.innerHTML = '<div class="sx-rl">' + esc(t('hr_none_paired')) + '</div>';
     }
-    box.appendChild(pairedRow);
+    bleBox.appendChild(pairedRow);
 
     var scanRow = document.createElement('div');
     scanRow.className = 'sx-row';
@@ -269,11 +288,11 @@
     STRIDE_TOUCH.tap(scBtn, function () {
       if (!st.scanning) {
         STRIDE_BRIDGE.hrScan();
-        render();
+        renderHrBleSection(bleBox, currentProfile() || p);
       }
     });
     scanRow.appendChild(scBtn);
-    box.appendChild(scanRow);
+    bleBox.appendChild(scanRow);
 
     var found = STRIDE_BRIDGE.hrFound() || [];
     if (found.length) {
@@ -284,18 +303,19 @@
           r.className = 'sx-row';
           r.innerHTML =
             '<div><div class="sx-rl">' + esc(f.name) + '</div>' +
-            '<div class="sx-rd">' + esc(f.address) + ' · ' + esc(f.rssi) + ' dBm</div></div>';
+            '<div class="sx-rd">' + esc(f.address) + ' \u00b7 ' + esc(f.rssi) + ' dBm</div></div>';
           var pb = document.createElement('button');
           pb.type = 'button';
-          pb.className = 'sx-btn ' + (isPaired ? 'on' : 'pri');
-          pb.textContent = isPaired ? t('hub_hr_connected') : t('hr_pair');
+          pb.className = 'sx-btn ' + ((isPaired && st.connected) ? 'on' : 'pri');
+          pb.textContent = (isPaired && st.connected) ? t('hub_hr_connected') : t('hr_pair');
           STRIDE_TOUCH.tap(pb, function () {
+            if (isPaired && st.connected) return;
             var res = STRIDE_BRIDGE.hrPairForProfile(p.id, f.address, f.name);
             if (res && res.state && global.STRIDE_APP) global.STRIDE_APP.syncState(res.state, true);
             render();
           });
           r.appendChild(pb);
-          box.appendChild(r);
+          bleBox.appendChild(r);
         })(found[i]);
       }
     } else if (st.scanning) {
@@ -303,7 +323,189 @@
       note.className = 'sx-rd';
       note.style.padding = '8px 6px';
       note.textContent = t('hr_none_found');
-      box.appendChild(note);
+      bleBox.appendChild(note);
+    }
+  }
+
+  // ---- Tab 3: Exclusive Personal Heartbeat BLE Monitor + HR Zones ---------
+  function renderHr(box, p) {
+    var name = displayName(p);
+    var hrSrc = (p.hr && p.hr.source) ? p.hr.source : 'auto';
+    box.innerHTML = '<div class="sx-sub">' + esc(t('ps_hr_sub', { name: name })) + '</div>';
+
+    segRow(box, t('ps_hr_source'), '', hrSrc,
+      [['auto', t('hr_auto')], ['strap', t('hr_strap')], ['grips', t('hr_grips')]],
+      function (v) { savePatch({ hrSource: v }); });
+
+    var bleBox = document.createElement('div');
+    bleBox.id = 'psHrBleBox';
+    box.appendChild(bleBox);
+    renderHrBleSection(bleBox, p);
+
+    // ---- Configurable HR Zones (Simple by default + Advanced toggle) ----
+    var g2 = document.createElement('div');
+    g2.className = 'sx-group';
+    g2.textContent = t('ps_hr_zones_group');
+    box.appendChild(g2);
+
+    var HZ = global.STRIDE_HR_ZONES;
+    var zc = HZ.normalizeConfig(p);
+    var lang = (p.language === 'en') ? 'en' : 'fr';
+    var isEn = lang === 'en';
+    var computedBounds = HZ.computeBoundsBpm(zc);
+    var effMax = HZ.effectiveMaxHr(zc);
+    var effLthr = HZ.effectiveLthr(zc);
+
+    function saveZc(delta) {
+      var merged = {
+        age: delta.age !== undefined ? delta.age : zc.age,
+        maxHrFormula: delta.maxHrFormula !== undefined ? delta.maxHrFormula : zc.maxHrFormula,
+        customMaxHr: delta.customMaxHr !== undefined ? delta.customMaxHr : zc.customMaxHr,
+        restingHr: delta.restingHr !== undefined ? delta.restingHr : zc.restingHr,
+        lthr: delta.lthr !== undefined ? delta.lthr : zc.lthr,
+        calculationMethod: delta.calculationMethod !== undefined ? delta.calculationMethod : zc.calculationMethod,
+        zoneCount: delta.zoneCount !== undefined ? delta.zoneCount : zc.zoneCount,
+        manualBoundsBpm: delta.manualBoundsBpm !== undefined ? delta.manualBoundsBpm : zc.manualBoundsBpm
+      };
+      savePatch({ hrZoneConfig: merged });
+    }
+
+    function numTapRow(label, desc, valText, stepFn) {
+      var r = document.createElement('div');
+      r.className = 'sx-row';
+      r.innerHTML = '<div><div class="sx-rl">' + esc(label) + '</div>' + (desc ? '<div class="sx-rd">' + esc(desc) + '</div>' : '') + '</div>';
+      var ctrl = document.createElement('div');
+      ctrl.className = 'sx-seg';
+      var dn5 = document.createElement('button');
+      dn5.type = 'button'; dn5.className = 'sx-btn'; dn5.textContent = '\u22125';
+      var dn = document.createElement('button');
+      dn.type = 'button'; dn.className = 'sx-btn'; dn.textContent = '\u2212';
+      var vl = document.createElement('div');
+      vl.className = 'sx-rl'; vl.style.minWidth = '92px'; vl.style.textAlign = 'center';
+      vl.textContent = valText;
+      var up = document.createElement('button');
+      up.type = 'button'; up.className = 'sx-btn'; up.textContent = '+';
+      var up5 = document.createElement('button');
+      up5.type = 'button'; up5.className = 'sx-btn'; up5.textContent = '+5';
+      STRIDE_TOUCH.tap(dn5, function () { stepFn(-5); });
+      STRIDE_TOUCH.tap(dn, function () { stepFn(-1); });
+      STRIDE_TOUCH.tap(up, function () { stepFn(1); });
+      STRIDE_TOUCH.tap(up5, function () { stepFn(5); });
+      ctrl.appendChild(dn5); ctrl.appendChild(dn); ctrl.appendChild(vl); ctrl.appendChild(up); ctrl.appendChild(up5);
+      r.appendChild(ctrl);
+      box.appendChild(r);
+    }
+
+    // 1. Quick 1-click Presets
+    var preRow = document.createElement('div');
+    preRow.className = 'sx-row';
+    preRow.innerHTML = '<div class="sx-rl">' + esc(isEn ? 'Quick presets' : 'Pr\u00e9r\u00e9glages rapides') + '</div>';
+    var preSeg = document.createElement('div');
+    preSeg.className = 'sx-seg';
+    preSeg.style.flexWrap = 'wrap';
+    for (var pi = 0; pi < HZ.PRESETS.length; pi++) {
+      (function (pr) {
+        var active = zc.zoneCount === pr.zoneCount && zc.calculationMethod === pr.calculationMethod;
+        var pb = document.createElement('button');
+        pb.type = 'button';
+        pb.className = 'sx-btn' + (active ? ' on' : '');
+        pb.style.marginBottom = '6px';
+        pb.textContent = isEn ? pr.labelEn : pr.labelFr;
+        STRIDE_TOUCH.tap(pb, function () {
+          saveZc({ zoneCount: pr.zoneCount, calculationMethod: pr.calculationMethod, manualBoundsBpm: [] });
+        });
+        preSeg.appendChild(pb);
+      })(HZ.PRESETS[pi]);
+    }
+    preRow.appendChild(preSeg);
+    box.appendChild(preRow);
+
+    // 2. Always visible: Age & Resting HR
+    numTapRow(isEn ? 'Age' : '\u00c2ge', 'FC max = ' + effMax + ' bpm', zc.age + (isEn ? ' yrs' : ' ans'), function (d) {
+      saveZc({ age: Math.max(10, Math.min(100, zc.age + d)) });
+    });
+
+    numTapRow(isEn ? 'Resting HR' : 'FC au repos', isEn ? 'Used for Karvonen (% HRR)' : 'Utilis\u00e9e pour Karvonen (% FCR)', zc.restingHr + ' bpm', function (d) {
+      saveZc({ restingHr: Math.max(30, Math.min(110, zc.restingHr + d)) });
+    });
+
+    // 3. Advanced toggle button
+    var advRow = document.createElement('div');
+    advRow.className = 'sx-row';
+    advRow.innerHTML = '<div><div class="sx-rl">' + esc(isEn ? 'Advanced options' : 'Options avanc\u00e9es') + '</div>' +
+      '<div class="sx-rd">' + esc(zc.zoneCount + ' zones \u00b7 ' + computedBounds.join(' / ') + ' bpm') + '</div></div>';
+    var advBtn = document.createElement('button');
+    advBtn.type = 'button';
+    advBtn.className = 'sx-btn' + (hrAdvancedOpen ? ' on' : '');
+    advBtn.textContent = hrAdvancedOpen
+      ? (isEn ? 'Hide advanced \u25b4' : 'Masquer avanc\u00e9 \u25b4')
+      : (isEn ? 'Advanced \u25be' : 'Avanc\u00e9 \u25be');
+    STRIDE_TOUCH.tap(advBtn, function () {
+      hrAdvancedOpen = !hrAdvancedOpen;
+      render();
+    });
+    advRow.appendChild(advBtn);
+    box.appendChild(advRow);
+
+    if (!hrAdvancedOpen) return;
+
+    // 4. Advanced section (Calculation method, Zone count, Max HR formula, LTHR, Manual BPM bounds)
+    segRow(box, isEn ? 'Calculation method' : 'M\u00e9thode de calcul', '', zc.calculationMethod, [
+      ['PERCENT_MAX', '% FC max'],
+      ['KARVONEN_HRR', 'Karvonen (FCR)'],
+      ['PERCENT_LTHR', '% LTHR'],
+      ['MANUAL', isEn ? 'Manual' : 'Manuel']
+    ], function (v) {
+      if (v === 'MANUAL') {
+        saveZc({ calculationMethod: 'MANUAL', manualBoundsBpm: computedBounds.slice() });
+      } else {
+        saveZc({ calculationMethod: v });
+      }
+    });
+
+    segRow(box, t('ps_hr_zone_count'), '', zc.zoneCount,
+      [[3, '3 zones'], [4, '4 zones'], [5, '5 zones']],
+      function (v) {
+        var nextMethod = zc.calculationMethod === 'MANUAL' ? 'PERCENT_MAX' : zc.calculationMethod;
+        saveZc({ zoneCount: v, calculationMethod: nextMethod, manualBoundsBpm: [] });
+      });
+
+    segRow(box, isEn ? 'Max HR formula' : 'Formule FC max', effMax + ' bpm', zc.maxHrFormula, [
+      ['FOX', 'Fox (220\u2212\u00e2ge)'],
+      ['TANAKA', 'Tanaka'],
+      ['MANUAL', isEn ? 'Manual' : 'Manuel']
+    ], function (v) { saveZc({ maxHrFormula: v }); });
+
+    if (zc.maxHrFormula === 'MANUAL') {
+      numTapRow(t('ps_hr_max'), '', zc.customMaxHr + ' bpm', function (d) {
+        saveZc({ customMaxHr: Math.max(120, Math.min(230, zc.customMaxHr + d)) });
+      });
+    }
+
+    if (zc.calculationMethod === 'PERCENT_LTHR') {
+      numTapRow(isEn ? 'Lactate threshold (LTHR)' : 'Seuil lactique (LTHR)', isEn ? 'Default 88% of Max HR' : 'D\u00e9faut 88% de FC max', effLthr + ' bpm', function (d) {
+        saveZc({ lthr: Math.max(80, Math.min(effMax, effLthr + d)) });
+      });
+    }
+
+    for (var bi = 0; bi < computedBounds.length; bi++) {
+      (function (idx) {
+        numTapRow(
+          t('ps_hr_bound_label', { a: idx + 1, b: idx + 2 }),
+          '',
+          computedBounds[idx] + ' bpm',
+          function (delta) {
+            var next = computedBounds.slice();
+            var lo = idx === 0 ? 60 : (next[idx - 1] + 2);
+            var hi = idx === next.length - 1 ? 220 : (next[idx + 1] - 2);
+            var nv = next[idx] + delta;
+            if (nv < lo) nv = lo;
+            if (nv > hi) nv = hi;
+            next[idx] = nv;
+            saveZc({ calculationMethod: 'MANUAL', manualBoundsBpm: next });
+          }
+        );
+      })(bi);
     }
   }
 
@@ -346,6 +548,8 @@
     STRIDE_I18N.setLang(p.language || 'fr');
     renderNav(p);
     var box = document.getElementById('psMain');
+    var prevScroll = (box && box.getAttribute('data-tab') === activeTab) ? box.scrollTop : 0;
+    if (box) box.setAttribute('data-tab', activeTab);
 
     if (activeTab === 'display') renderDisplay(box, p);
     else if (activeTab === 'units') renderUnits(box, p);
@@ -354,12 +558,14 @@
       hrPoll = setInterval(function () {
         if (host && host.classList.contains('open') && activeTab === 'hr') {
           var fresh = currentProfile();
-          if (fresh) renderHr(document.getElementById('psMain'), fresh);
+          var bleBox = document.getElementById('psHrBleBox');
+          if (fresh && bleBox) renderHrBleSection(bleBox, fresh);
         }
       }, 1500);
     } else {
       renderWorkout(box, p);
     }
+    if (box && prevScroll > 0) box.scrollTop = prevScroll;
   }
 
   function open(profileId, tab) {

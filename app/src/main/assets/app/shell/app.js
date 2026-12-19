@@ -30,23 +30,37 @@
   }
 
   function setScreen(name) {
-    if (currentScreen === 'hub' && name !== 'hub' && global.STRIDE_HUB && global.STRIDE_HUB.stopPolling) {
-      global.STRIDE_HUB.stopPolling();
+    if (currentScreen === 'hub' && name !== 'hub') {
+      if (global.STRIDE_HUB && global.STRIDE_HUB.stopPolling) global.STRIDE_HUB.stopPolling();
+      if (screenEls.hub) screenEls.hub.innerHTML = '';
     }
     if (currentScreen === 'workout' && name !== 'workout' && global.STRIDE_HUDS) {
       global.STRIDE_HUDS.unmountActive();
     }
+    var prevScreen = currentScreen;
     currentScreen = name;
     applyGlobalDisplay();
+    try {
+      renderCurrentScreen();
+    } catch (e) {
+      if (global.console && console.error) console.error('renderCurrentScreen failed:', name, e);
+      if (screenEls[name]) screenEls[name].innerHTML = '';
+      if (name === 'hub') {
+        currentScreen = 'home';
+        applyGlobalDisplay();
+        renderCurrentScreen();
+      } else {
+        currentScreen = prevScreen;
+      }
+    }
     var names = ['home', 'hub', 'workout', 'summary'];
     for (var i = 0; i < names.length; i++) {
       var el = screenEls[names[i]];
       if (el) {
-        if (names[i] === name) el.classList.add('on');
+        if (names[i] === currentScreen) el.classList.add('on');
         else el.classList.remove('on');
       }
     }
-    renderCurrentScreen();
   }
 
   // ---- Minimal working fallback views (replaced by Steps 4 & 5 modules) ---
@@ -75,7 +89,16 @@
       '</div>';
 
     STRIDE_TOUCH.tap(document.getElementById('fbHubBack'), returnToHome);
-    STRIDE_TOUCH.tap(document.getElementById('fbHubStart'), function () { STRIDE_BRIDGE.startWorkout(); });
+    STRIDE_TOUCH.tap(document.getElementById('fbHubStart'), function () {
+      if (global.STRIDE_OVERLAYS && typeof global.STRIDE_OVERLAYS.checkBoardWake === 'function' &&
+          STRIDE_BRIDGE.wakeState() !== 'awake') {
+        global.STRIDE_OVERLAYS.checkBoardWake(function () {
+          if (STRIDE_BRIDGE.wakeState() === 'awake') STRIDE_BRIDGE.startWorkout();
+        });
+        return;
+      }
+      STRIDE_BRIDGE.startWorkout();
+    });
     STRIDE_TOUCH.tap(document.getElementById('fbHubSettings'), function () {
       if (global.STRIDE_PERSON_SETTINGS) global.STRIDE_PERSON_SETTINGS.open(profile.id);
     });
@@ -150,7 +173,7 @@
       toggleSpeedMode: function () {
         var p = appState.activeProfile;
         if (!p) return;
-        var nextMode = p.speedMode === 'pace' ? 'speed' : 'pace';
+        var nextMode = p.speedMode === 'speed' ? 'pace' : (p.speedMode === 'pace' ? 'both' : 'speed');
         var res = STRIDE_BRIDGE.saveProfile(p.id, { speedMode: nextMode });
         if (res && res.state) {
           syncState(res.state, true);
@@ -162,6 +185,13 @@
             });
           }
         }
+      },
+      setCenterView: function (view) {
+        var p = appState.activeProfile;
+        if (!p) return;
+        var v = view === 'hr' ? 'hr' : 'track';
+        var res = STRIDE_BRIDGE.saveProfile(p.id, { centerView: v });
+        if (res && res.state) syncState(res.state, true);
       }
     };
   }
@@ -215,6 +245,10 @@
     var res = STRIDE_BRIDGE.clearActiveProfile(true);
     if (res && res.state) appState = res.state;
     else appState = STRIDE_BRIDGE.getAppState();
+    if (res && res.ok === false) {
+      syncState(appState, true);
+      return;
+    }
     setScreen('home');
   }
 
@@ -240,12 +274,25 @@
     var isWorkout = mode === 'warmup' || mode === 'running' || mode === 'paused' || mode === 'cooldown';
 
     if (isWorkout && currentScreen !== 'workout') {
+      if (global.STRIDE_OVERLAYS && global.STRIDE_OVERLAYS.closeConfirm) global.STRIDE_OVERLAYS.closeConfirm();
       if (global.STRIDE_GLOBAL_SETTINGS) global.STRIDE_GLOBAL_SETTINGS.close();
       if (global.STRIDE_PERSON_SETTINGS) global.STRIDE_PERSON_SETTINGS.close();
       setScreen('workout');
       return;
     }
     if (mode === 'summary' && currentScreen === 'workout') {
+      try {
+        var dur = Math.round((state && (state.elapsedSec || state.elapsed)) || 0);
+        var dist = Number((state && (state.distanceM || state.distance)) || 0);
+        var snapJson = '';
+        if (typeof global.STRIDE_HR_SNAPSHOT === 'function') {
+          snapJson = JSON.stringify(global.STRIDE_HR_SNAPSHOT() || {});
+        }
+        if (dur >= 10 && STRIDE_BRIDGE.recordSession) {
+          var rec = STRIDE_BRIDGE.recordSession(dur, dist, 'free', snapJson);
+          if (rec && rec.state) syncState(rec.state, true);
+        }
+      } catch (e) {}
       setScreen('summary');
       return;
     }

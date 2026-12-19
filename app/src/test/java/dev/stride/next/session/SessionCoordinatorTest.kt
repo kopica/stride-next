@@ -272,4 +272,42 @@ class SessionCoordinatorTest {
         assertEquals("fr", repo.guestProfile().language)
         assertEquals("metric", repo.guestProfile().unitSystem)
     }
+
+    @Test
+    fun reconnectHrForProfileNoOpsWhenConnectedAndRejectsInactiveProfile() {
+        val repo = ProfileRepository(FakeStore())
+        val box = FakeTreadmillBox()
+        val hr = FakeHeartRateController()
+        val coord = SessionCoordinator(box, repo, hr)
+
+        val alice = repo.addProfile("Alice")!!
+        val bob = repo.addProfile("Bob")!!
+        repo.pairHeartRateStrap(alice.id, "AA:AA:AA:AA:AA:01", "Alice Fitbit")
+        repo.pairHeartRateStrap(bob.id, "BB:BB:BB:BB:BB:02", "Bob Polar")
+
+        // From Home (no active profile) -> refused
+        assertFalse(coord.reconnectHrForProfile(alice.id))
+        assertEquals("", hr.activeAddress())
+
+        // Select Alice -> strap connected; calling reconnect while already connected must be a no-op
+        coord.selectProfile(alice.id)
+        hr.connected = true
+        hr.currentBpm = 128
+        coord.onExternalBpm(128)
+        val eventsBefore = hr.events.size
+        assertFalse(coord.reconnectHrForProfile(alice.id))
+        assertTrue(hr.connected)
+        assertEquals(eventsBefore, hr.events.size)
+
+        // Calling reconnect for inactive Bob must NOT hijack Alice's live strap
+        assertFalse(coord.reconnectHrForProfile(bob.id))
+        assertEquals("AA:AA:AA:AA:AA:01", hr.activeAddress())
+        assertTrue(hr.connected)
+
+        // When Alice's strap is disconnected -> reconnect triggers fresh connect and zeroes BPM
+        hr.connected = false
+        assertTrue(coord.reconnectHrForProfile(alice.id))
+        assertEquals("connect:AA:AA:AA:AA:AA:01", hr.events.last())
+        assertEquals(0, box.lastExternalBpm)
+    }
 }

@@ -51,7 +51,11 @@
           hudId: 'track',
           isGuest: false,
           hr: { source: 'auto', address: 'AA:11:22:33:44:01', name: 'Polar H10' },
-          workout: { warmupMin: 2, warmupKph: 3.0, cooldownMin: 2 }
+          workout: { warmupMin: 2, warmupKph: 3.0, cooldownMin: 2 },
+          history: [
+            { timestampMs: Date.now() - 86400000, durationSec: 1680, distanceM: 5200, mode: 'free' },
+            { timestampMs: Date.now() - 259200000, durationSec: 1320, distanceM: 3800, mode: 'free' }
+          ]
         },
         {
           id: 'bob',
@@ -326,6 +330,7 @@
           id: slugify(clean),
           name: clean,
           color: color || PALETTE[doc.profiles.length % PALETTE.length],
+          icon: '',
           language: doc.global.language || 'fr',
           unitSystem: 'metric',
           speedMode: 'speed',
@@ -383,11 +388,23 @@
         var patch = safeParse(patchJson, null);
         if (!p || !patch) return JSON.stringify({ ok: false, error: 'not_found', state: buildState() });
         if (patch.color) p.color = patch.color;
+        if (patch.icon !== undefined) p.icon = String(patch.icon || '').slice(0, 24);
         if (patch.language) p.language = patch.language;
         if (patch.unitSystem) p.unitSystem = patch.unitSystem;
         if (patch.speedMode) p.speedMode = patch.speedMode;
         if (patch.hudId) p.hudId = patch.hudId;
+        if (patch.centerView) p.centerView = patch.centerView;
         if (patch.hrSource) p.hr.source = patch.hrSource;
+        if (patch.hrZoneConfig && typeof patch.hrZoneConfig === 'object') {
+          var curZc = p.hr.zoneConfig || {};
+          var nextZc = {};
+          var keys = ['age', 'maxHrFormula', 'customMaxHr', 'restingHr', 'lthr', 'calculationMethod', 'zoneCount', 'manualBoundsBpm'];
+          for (var ki = 0; ki < keys.length; ki++) {
+            var k = keys[ki];
+            nextZc[k] = (patch.hrZoneConfig[k] !== undefined) ? patch.hrZoneConfig[k] : curZc[k];
+          }
+          p.hr.zoneConfig = nextZc;
+        }
         if (patch.warmupMin != null) p.workout.warmupMin = clamp(Number(patch.warmupMin) || 0, 0, 5);
         if (patch.warmupKph != null) p.workout.warmupKph = clamp(Number(patch.warmupKph) || 3.0, 1.6, 6.0);
         if (patch.cooldownMin != null) p.workout.cooldownMin = clamp(Number(patch.cooldownMin) || 0, 0, 5);
@@ -399,6 +416,7 @@
         setTimeout(function () { scanning = false; }, 4000);
       },
       hrStopScan: function () { scanning = false; },
+      hrReconnect: function () { return true; },
       hrFound: function () { return JSON.stringify(scanning ? fakeStraps : fakeStraps); },
       hrPairForProfile: function (id, addr, name) {
         var p = findProfile(id);
@@ -471,6 +489,26 @@
         eng.ramping = 'resume';
         countdownUntil = Date.now() + 3000;
         emitEngine();
+      },
+      recordSession: function (durationSec, distanceM, mode, hrSnapshotJson) {
+        var p = findProfile(activeId);
+        if (!p || p.isGuest || (Number(durationSec) || 0) < 10) {
+          return JSON.stringify({ ok: false, error: 'ignored', state: buildState() });
+        }
+        var snap = safeParse(hrSnapshotJson, null);
+        if (!p.history) p.history = [];
+        p.history.unshift({
+          timestampMs: Date.now(),
+          durationSec: Math.round(Number(durationSec) || 0),
+          distanceM: Number(distanceM) || 0,
+          mode: String(mode || 'free'),
+          hrMethod: (snap && snap.method) || '',
+          hrBoundsBpm: (snap && snap.boundsBpm) || [],
+          hrZoneSecs: (snap && snap.zoneSecs) || []
+        });
+        if (p.history.length > 30) p.history = p.history.slice(0, 30);
+        saveDoc();
+        return JSON.stringify({ ok: true, profile: clone(p), state: buildState() });
       },
       endWorkout: function () {
         var p = activeProfile() || guest;
@@ -596,6 +634,7 @@
     // Personal Heart Rate BLE
     hrScan: function () { callVoid('hrScan'); },
     hrStopScan: function () { callVoid('hrStopScan'); },
+    hrReconnect: function (profileId) { return callVoid('hrReconnect', [String(profileId || '')]); },
     hrFound: function () { return callJson('hrFound', [], []); },
     hrPairForProfile: function (profileId, address, name) {
       return callJson('hrPairForProfile', [String(profileId || ''), String(address || ''), String(name || '')], { ok: false });
@@ -614,6 +653,9 @@
     pause: function () { callVoid('pause'); },
     resume: function () { callVoid('resume'); },
     endWorkout: function () { callVoid('endWorkout'); },
+    recordSession: function (durationSec, distanceM, mode, hrSnapshotJson) {
+      return callJson('recordSession', [Math.round(Number(durationSec) || 0), Number(distanceM) || 0, String(mode || 'free'), String(hrSnapshotJson || '')], { ok: false });
+    },
     home: function () { callVoid('home'); },
     stepSpeed: function (deltaKph) { callVoid('speed', [Number(deltaKph) || 0]); },
     setSpeed: function (kph) { callVoid('setSpeed', [Number(kph) || 0]); },

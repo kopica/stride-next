@@ -6,17 +6,88 @@
 (function (global) {
   'use strict';
 
+  function nowMs() {
+    return (global.performance && typeof global.performance.now === 'function')
+      ? global.performance.now()
+      : Date.now();
+  }
+
   var quietUntil = 0;
 
   function suppress(ms) {
-    quietUntil = Date.now() + (ms || 500);
+    var target = nowMs() + (ms || 500);
+    if (target > quietUntil) quietUntil = target;
   }
 
   function justWoke() {
-    return Date.now() < quietUntil;
+    return nowMs() < quietUntil;
   }
 
+  var TAP_MOVE_PX = 14;
+
+  // Fires on touchend if finger did not scroll (>14px). Allows native scrolling
+  // inside modals/lists and lets child long-press gestures complete without
+  // parent touchstart intercepting them at t=0.
   function tap(el, fn) {
+    if (!el) return el;
+    var handled = false;
+    var tracking = false;
+    var moved = false;
+    var startX = 0;
+    var startY = 0;
+
+    el.addEventListener('touchstart', function (e) {
+      handled = true;
+      var pt = e.touches && e.touches[0];
+      if (!pt || (e.touches && e.touches.length > 1)) {
+        tracking = false;
+        el.classList.remove('down');
+        return;
+      }
+      tracking = true;
+      moved = false;
+      startX = pt.clientX;
+      startY = pt.clientY;
+      el.classList.add('down');
+    }, { passive: true });
+
+    el.addEventListener('touchmove', function (e) {
+      if (!tracking || moved) return;
+      var pt = e.touches && e.touches[0];
+      if (!pt) return;
+      if (Math.abs(pt.clientX - startX) > TAP_MOVE_PX ||
+          Math.abs(pt.clientY - startY) > TAP_MOVE_PX) {
+        moved = true;
+        tracking = false;
+        el.classList.remove('down');
+      }
+    }, { passive: true });
+
+    el.addEventListener('touchend', function (e) {
+      var shouldFire = tracking && !moved;
+      tracking = false;
+      moved = false;
+      el.classList.remove('down');
+      if (shouldFire) {
+        e.preventDefault();
+        if (!justWoke()) fn(e);
+      }
+    }, { passive: false });
+
+    el.addEventListener('touchcancel', function () {
+      tracking = false;
+      moved = false;
+      el.classList.remove('down');
+    });
+
+    el.addEventListener('click', function (e) {
+      if (!handled && !justWoke()) fn(e);
+    });
+    return el;
+  }
+
+  // Immediate touchstart trigger reserved for safety-critical controls (STOP, DMK).
+  function tapInstant(el, fn) {
     if (!el) return el;
     var handled = false;
     el.addEventListener('touchstart', function (e) {
@@ -38,26 +109,37 @@
   var REPEAT_START_MS = 420;
   var REPEAT_MIN_MS = 110;
   var REPEAT_DECAY = 0.82;
+  var activeSteppers = [];
+
+  function stopAllSteppers() {
+    var kept = [];
+    for (var i = 0; i < activeSteppers.length; i++) {
+      var item = activeSteppers[i];
+      try { item.end(); } catch (e) {}
+      if (global.document.body && global.document.body.contains(item.el)) {
+        kept.push(item);
+      }
+    }
+    activeSteppers = kept;
+  }
+  if (global.addEventListener) {
+    global.addEventListener('blur', stopAllSteppers);
+  }
+  if (global.document && global.document.addEventListener) {
+    global.document.addEventListener('visibilitychange', function () {
+      if (global.document.hidden) stopAllSteppers();
+    });
+  }
 
   function stepper(el, fn, fine, coarse) {
     if (!el) return el;
     var holdTimer = null;
     var repeatTimer = null;
+    var active = false;
     var handled = false;
 
-    function begin() {
-      if (justWoke()) return;
-      fn(fine);
-      var gap = REPEAT_START_MS;
-      function again() {
-        fn(coarse);
-        gap = Math.max(REPEAT_MIN_MS, gap * REPEAT_DECAY);
-        repeatTimer = setTimeout(again, gap);
-      }
-      holdTimer = setTimeout(again, HOLD_MS);
-    }
-
     function end() {
+      active = false;
       clearTimeout(holdTimer);
       clearTimeout(repeatTimer);
       holdTimer = null;
@@ -65,11 +147,41 @@
       el.classList.remove('down');
     }
 
+    function begin() {
+      if (active || justWoke()) return;
+      end();
+      active = true;
+      el.classList.add('down');
+      fn(fine);
+      var gap = REPEAT_START_MS;
+      function again() {
+        if (!active || !global.document.body || !global.document.body.contains(el)) {
+          end();
+          return;
+        }
+        fn(coarse);
+        gap = Math.max(REPEAT_MIN_MS, gap * REPEAT_DECAY);
+        repeatTimer = setTimeout(again, gap);
+      }
+      holdTimer = setTimeout(again, HOLD_MS);
+    }
+
+    // Prune detached steppers before registering to prevent growth across HUD mounts
+    if (activeSteppers.length > 12 && global.document.body) {
+      var live = [];
+      for (var k = 0; k < activeSteppers.length; k++) {
+        if (global.document.body.contains(activeSteppers[k].el)) live.push(activeSteppers[k]);
+      }
+      activeSteppers = live;
+    }
+    activeSteppers.push({ el: el, end: end });
+
     el.addEventListener('touchstart', function (e) {
       handled = true;
-      el.classList.add('down');
-      begin();
       e.preventDefault();
+      // Ignore extra fingers while already held so timers can never be orphaned.
+      if (active) return;
+      begin();
     }, { passive: false });
     el.addEventListener('touchend', end);
     el.addEventListener('touchcancel', end);
@@ -89,28 +201,32 @@
     }
     var vw = global.innerWidth || 1280;
     var vh = global.innerHeight || 800;
-    var s = Math.min(vw / 1280, vh / 800) * (lastScalePct / 100);
-    var x = Math.round((vw - 1280 * s) / 2);
-    var y = Math.round((vh - 800 * s) / 2);
+    // Adapt scale to any ProForm screen resolution (800x480, 1024x600, 1280x720,
+    // 1280x800, 1920x1080, etc.) while filling 100% of the viewport with zero black bars.
+    var s = Math.min(vw / 1180, vh / 800) * (lastScalePct / 100);
+    if (!s || s <= 0.1) s = 1;
+    var logicalW = Math.ceil(vw / s);
+    var logicalH = Math.ceil(vh / s);
     var b = global.document.body;
     var h = global.document.documentElement;
     if (h) {
       h.style.width = '100%';
       h.style.height = '100%';
       h.style.overflow = 'hidden';
-      h.style.background = '#050b1f';
+      h.style.background = '#07080d';
     }
     if (b) {
       b.style.position = 'fixed';
-      b.style.left = x + 'px';
-      b.style.top = y + 'px';
-      b.style.width = '1280px';
-      b.style.height = '800px';
+      b.style.left = '0px';
+      b.style.top = '0px';
+      b.style.width = logicalW + 'px';
+      b.style.height = logicalH + 'px';
       b.style.margin = '0';
-      b.style.transformOrigin = '0 0';
-      b.style.webkitTransformOrigin = '0 0';
-      b.style.transform = 'scale(' + s + ')';
-      b.style.webkitTransform = 'scale(' + s + ')';
+      b.style.transform = '';
+      b.style.webkitTransform = '';
+      b.style.transformOrigin = '';
+      b.style.webkitTransformOrigin = '';
+      b.style.zoom = s.toFixed(4);
     }
     if (!fitInstalled) {
       fitInstalled = true;
@@ -218,7 +334,9 @@
 
   var api = {
     tap: tap,
+    tapInstant: tapInstant,
     stepper: stepper,
+    stopAllSteppers: stopAllSteppers,
     suppress: suppress,
     justWoke: justWoke,
     fitScreen: fitScreen,

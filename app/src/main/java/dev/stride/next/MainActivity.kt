@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
@@ -23,6 +24,7 @@ import dev.stride.next.engine.EngineState
 import dev.stride.next.session.SessionCoordinator
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * STRIDE Next — Replaceable UI shell (`:app`).
@@ -47,7 +49,7 @@ class MainActivity : Activity() {
     private val box: TreadmillBox by lazy { TreadmillBox.get(this) }
     private val repo: ProfileRepository by lazy { ProfileRepository(AndroidConfigStore(this)) }
     private val strap: HeartRate by lazy {
-        HeartRate(this) { bpm -> coordinator.onExternalBpm(bpm) }
+        HeartRate(applicationContext) { bpm -> coordinator.onExternalBpm(bpm) }
     }
     private val coordinator: SessionCoordinator by lazy {
         SessionCoordinator(box, repo, strap)
@@ -66,7 +68,7 @@ class MainActivity : Activity() {
     private val lab by labLazy
 
     /** Scenario ids requested by `tools/lab/lab-run.sh` via `am start --es lab S1,S2`. */
-    @Volatile private var labAutostart = ""
+    private val labAutostart = AtomicReference("")
 
     private fun labBuildInfo(): JSONObject = JSONObject()
         .put("version", BuildConfig.VERSION_NAME)
@@ -90,15 +92,16 @@ class MainActivity : Activity() {
     private fun captureLabIntent(i: Intent?) {
         val req = i?.getStringExtra("lab")?.trim().orEmpty()
         if (req.isNotEmpty()) {
-            labAutostart = req.replace(Regex("[^A-Za-z0-9_,*-]"), "").take(200)
-            Log.e(TAG, "LAB autostart requested: $labAutostart")
+            val clean = req.replace(Regex("[^A-Za-z0-9_,*-]"), "").take(200)
+            labAutostart.set(clean)
+            Log.e(TAG, "LAB autostart requested: $clean")
         }
     }
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         captureLabIntent(intent)
-        if (labAutostart.isNotEmpty() && ::web.isInitialized) {
+        if (labAutostart.get().isNotEmpty() && ::web.isInitialized) {
             web.evaluateJavascript("window.STRIDE_LAB && window.STRIDE_LAB.autostart()", null)
         }
     }
@@ -108,6 +111,7 @@ class MainActivity : Activity() {
 
         override fun dimScreen(on: Boolean) {
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 window.attributes = window.attributes.apply {
                     screenBrightness = if (on) 0.02f else repo.global().brightnessFloat()
                 }
@@ -115,7 +119,10 @@ class MainActivity : Activity() {
         }
 
         override fun requestHrScan() {
-            if (ensureScanPermission()) coordinator.startHrScan()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (ensureScanPermission()) coordinator.startHrScan()
+            }
         }
 
         override fun quitApp() {
@@ -134,7 +141,7 @@ class MainActivity : Activity() {
         override fun labBuild(): String =
             labBuildInfo().put("maxTestKph", PhysicalLab.MAX_TEST_KPH).toString()
 
-        override fun labAutostart(): String = labAutostart.also { labAutostart = "" }
+        override fun labAutostart(): String = labAutostart.getAndSet("")
 
         override fun labStartRun(ids: String, language: String): String =
             lab.startRun(ids, language)
@@ -173,25 +180,46 @@ class MainActivity : Activity() {
         }
         setContentView(web)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        @Suppress("DEPRECATION")
+        applyImmersiveMode()
+
+        box.addListener(boxListener)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyImmersiveMode()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyImmersiveMode()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyImmersiveMode() {
         window.decorView.systemUiVisibility =
             View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-
-        box.addListener(boxListener)
     }
 
     override fun onDestroy() {
         box.removeListener(boxListener)
         if (labLazy.isInitialized()) try { lab.shutdown() } catch (_: Throwable) {}
-        if (isFinishing || !isChangingConfigurations) {
-            coordinator.shutdown()
+        coordinator.shutdown()
+        if (::web.isInitialized) {
+            try {
+                web.removeJavascriptInterface("Stride")
+                web.stopLoading()
+                web.loadUrl("about:blank")
+                (web.parent as? ViewGroup)?.removeView(web)
+                web.destroy()
+            } catch (_: Throwable) {}
         }
         super.onDestroy()
     }
 
     private fun pushStateOnUi(state: EngineState, usb: UsbLinkState) {
-        if (isFinishing || !::web.isInitialized) return
+        if (isFinishing || isDestroyed || !::web.isInitialized) return
         val active = coordinator.activeProfile()
         val who = active?.name.orEmpty()
         val unit = active?.effectiveSpeedUnit() ?: "kph"
@@ -200,6 +228,7 @@ class MainActivity : Activity() {
     }
 
     private fun applyBrightness() = runOnUiThread {
+        if (isFinishing || isDestroyed) return@runOnUiThread
         window.attributes = window.attributes.apply {
             screenBrightness = repo.global().brightnessFloat()
         }
@@ -207,15 +236,22 @@ class MainActivity : Activity() {
 
     private fun ensureScanPermission(): Boolean {
         if (Build.VERSION.SDK_INT < 23) return true
-        val perm = Manifest.permission.ACCESS_COARSE_LOCATION
-        if (checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED) return true
-        requestPermissions(arrayOf(perm), SCAN_PERMISSION)
+        val perms = if (Build.VERSION.SDK_INT >= 31) {
+            arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+        } else {
+            arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
+        val missing = perms.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isEmpty()) return true
+        requestPermissions(missing.toTypedArray(), SCAN_PERMISSION)
         return false
     }
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
-        if (code == SCAN_PERMISSION && results.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+        if (code == SCAN_PERMISSION && results.isNotEmpty() &&
+            results.all { it == PackageManager.PERMISSION_GRANTED }
+        ) {
             coordinator.startHrScan()
         }
     }

@@ -21,13 +21,13 @@
     var whoName = p.isGuest ? t('guest_name') : p.name;
 
     var root = document.createElement('div');
-    root.className = 'hud-root';
+    root.className = 'hud-root pcr-v3';
     root.innerHTML =
       '<div class="hud-top">' +
         '<div class="hud-top-l">' +
-          '<div class="v2-clock" data-el="clock"></div>' +
-          '<div class="hud-who"><span class="hud-who-dot" style="background:' + esc(p.color || '#39e0ff') + '"></span><span>' + esc(whoName) + '</span></div>' +
+          '<div class="hud-who" style="margin-left:0"><span class="hud-who-dot" style="background:' + esc(p.color || '#39e0ff') + '"></span><span>' + esc(whoName) + '</span></div>' +
         '</div>' +
+        '<div class="v2-clock v2-clock-center" data-el="clock"></div>' +
         '<div class="hud-top-r">' +
           '<div class="hud-mode" data-el="mode">' + esc(t('mode_ready')) + '</div>' +
         '</div>' +
@@ -118,7 +118,7 @@
 
     STRIDE_TOUCH.tap(q('spdTap'), function () { actions.toggleSpeedMode(); });
     STRIDE_TOUCH.tap(q('btnFan'), function () { actions.cycleFan(); });
-    STRIDE_TOUCH.tap(q('btnStop'), function () { actions.pause(); });
+    (STRIDE_TOUCH.tapInstant || STRIDE_TOUCH.tap)(q('btnStop'), function () { actions.pause(); });
     STRIDE_TOUCH.tap(q('phaseSkip'), function () {
       if (els.phaseBanner.classList.contains('cooldown')) actions.skipCooldown();
       else actions.skipWarmup();
@@ -155,14 +155,25 @@
     els.incVal.textContent = s.inclinePct.toFixed(1);
     els.incTarget.textContent = t('target') + ' ' + s.targetInclinePct.toFixed(1) + '%';
 
-    // Speed / Pace
-    var dsp = STRIDE_UNITS.displaySpeed(s.speedKph, profile);
-    els.spdLbl.textContent = dsp.isPace ? t('pace') : t('speed');
-    els.spdVal.textContent = dsp.primary;
-    els.spdVal.className = 'pcr-val' + (dsp.isPace ? ' pace' : '');
-    els.spdUnit.textContent = dsp.unit;
-    els.spdTarget.textContent = t('target') + ' ' + STRIDE_UNITS.speedLabel(s.selectedSpeedKph, profile);
-    els.spdSub.textContent = dsp.secondary + ' · ' + t('tap_unit_hint');
+    // Speed / Pace / Both
+    var modeSpd = (profile && profile.speedMode) || 'speed';
+    if (modeSpd === 'both') {
+      var imp = STRIDE_UNITS.isImperial(profile);
+      els.spdLbl.textContent = t('speed') + ' \u00b7 ' + t('pace');
+      els.spdVal.textContent = STRIDE_UNITS.speedNumber(s.speedKph, profile);
+      els.spdVal.className = 'pcr-val pace';
+      els.spdUnit.textContent = (imp ? 'mph' : 'km/h') + '  \u00b7  ' + STRIDE_UNITS.paceNumber(s.speedKph, profile) + ' ' + (imp ? 'min/mi' : 'min/km');
+      els.spdTarget.textContent = t('target') + ' ' + STRIDE_UNITS.speedLabel(s.selectedSpeedKph, profile);
+      els.spdSub.textContent = t('tap_unit_hint');
+    } else {
+      var dsp = STRIDE_UNITS.displaySpeed(s.speedKph, profile);
+      els.spdLbl.textContent = dsp.isPace ? t('pace') : t('speed');
+      els.spdVal.textContent = dsp.primary;
+      els.spdVal.className = 'pcr-val' + (dsp.isPace ? ' pace' : '');
+      els.spdUnit.textContent = dsp.unit;
+      els.spdTarget.textContent = t('target') + ' ' + STRIDE_UNITS.speedLabel(s.selectedSpeedKph, profile);
+      els.spdSub.textContent = dsp.secondary + ' \u00b7 ' + t('tap_unit_hint');
+    }
 
     // Bottom stat pills
     var dist = STRIDE_UNITS.distance(s.distanceM, profile);
