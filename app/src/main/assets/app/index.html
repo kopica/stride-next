@@ -22,12 +22,11 @@
   <script src="core/icons.js"></script>
   <script src="core/hr-zones.js"></script>
   <script src="core/hud-registry.js"></script>
+  <!-- Desktop browser simulator loaded only when Android native bridge is absent -->
+  <script>if (!window.Stride) document.write('<script src="core/bridge-sim.js"><\/script>');</script>
   <script src="core/bridge.js"></script>
 
-  <!-- Guided Physical Test Bench (observer-only, shared with tools/lab) -->
-  <script src="lab/stride-lab.js"></script>
-
-  <!-- Modular Workout HUD Plugins (Step 5: 1 file = 1 dark UI) -->
+  <!-- Modular Workout HUD Plugins (1 file = 1 dark UI) -->
   <script src="huds/hud-common.js"></script>
   <script src="huds/hud-track.js"></script>
   <script src="huds/hud-pacer.js"></script>
@@ -41,5 +40,14 @@
   <script src="shell/global-settings.js"></script>
   <script src="shell/person-settings.js"></script>
   <script src="shell/app.js"></script>
+
+  <!-- Guided Physical Test Bench (debug builds only, loaded lazily when window.StrideLab exists) -->
+  <script>
+    if (window.StrideLab) {
+      var s = document.createElement('script');
+      s.src = 'lab/stride-lab.js';
+      document.body.appendChild(s);
+    }
+  </script>
 </body>
 </html>

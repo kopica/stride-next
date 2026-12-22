@@ -16,7 +16,7 @@ import java.util.Locale
 
 /**
  * Host callbacks implemented by [dev.stride.next.MainActivity] (or a fake in JVM tests)
- * so [AppBridge] stays decoupled from Android Activity / WebView / PhysicalLab internals.
+ * so [AppBridge] stays decoupled from Android Activity / WebView internals.
  */
 interface BridgeHost {
     fun applyBrightness()
@@ -24,17 +24,6 @@ interface BridgeHost {
     fun requestHrScan()
     fun quitApp()
     fun buildMetadata(): Map<String, Any?>
-
-    // « Test développeur » observer hooks (PhysicalLab)
-    fun labScenarios(): String
-    fun labBuild(): String
-    fun labAutostart(): String
-    fun labStartRun(ids: String, language: String): String
-    fun labBegin(id: String)
-    fun labMark(text: String)
-    fun labEnd(id: String, resultJson: String)
-    fun labFinish(summaryJson: String): String
-    fun labReports(): String
 }
 
 /**
@@ -44,8 +33,6 @@ interface BridgeHost {
  * - All motor / USB interactions go through [TreadmillBox] or [SessionCoordinator].
  * - All settings & profile mutations go through [ProfileRepository] with strict
  *   per-person isolation.
- * - Keeps thin legacy v1 compatibility shims during the incremental migration
- *   (Steps 2 -> 3) so the APK remains runnable at every single step.
  */
 class AppBridge(
     private val box: TreadmillBox,
@@ -80,8 +67,8 @@ class AppBridge(
     }
 
     @JavascriptInterface
-    fun saveGlobalJson(patchJson: String): String {
-        val patch = JsonCodec.parseObject(patchJson) ?: return appStateJson()
+    fun saveGlobalJson(patchJson: String?): String {
+        val patch = JsonCodec.parseObject(patchJson.orEmpty()) ?: return appStateJson()
         val updated = repo.updateGlobal { g ->
             g.copy(
                 language = if ("language" in patch) patch.str("language", g.language) else g.language,
@@ -103,6 +90,9 @@ class AppBridge(
 
     @JavascriptInterface
     fun resetGlobal(keepProfiles: Boolean): String {
+        if (!keepProfiles && box.currentState().hasActiveSession) {
+            return appStateJson()
+        }
         repo.resetGlobal(keepProfiles = keepProfiles)
         if (!keepProfiles) {
             coordinator.clearActiveProfile(resetGuest = true, force = true)
@@ -114,8 +104,8 @@ class AppBridge(
     }
 
     @JavascriptInterface
-    fun createProfile(name: String, color: String): String {
-        val created = repo.addProfile(name, color.ifBlank { null })
+    fun createProfile(name: String?, color: String?): String {
+        val created = repo.addProfile(name.orEmpty(), color.orEmpty().ifBlank { null })
         return actionResultJson(
             ok = created != null,
             error = if (created == null) "invalid_or_duplicate" else "",
@@ -124,8 +114,8 @@ class AppBridge(
     }
 
     @JavascriptInterface
-    fun renameProfile(id: String, newName: String): String {
-        val updated = repo.renameProfile(id, newName)
+    fun renameProfile(id: String?, newName: String?): String {
+        val updated = repo.renameProfile(id.orEmpty(), newName.orEmpty())
         return actionResultJson(
             ok = updated != null,
             error = if (updated == null) "invalid_or_duplicate" else "",
@@ -134,10 +124,14 @@ class AppBridge(
     }
 
     @JavascriptInterface
-    fun deleteProfile(id: String): String {
-        val removed = repo.removeProfile(id)
+    fun deleteProfile(id: String?): String {
+        val cleanId = id.orEmpty()
+        if (box.currentState().hasActiveSession && coordinator.activeProfileId() == cleanId) {
+            return actionResultJson(ok = false, error = "workout_active", profile = coordinator.activeProfile())
+        }
+        val removed = repo.removeProfile(cleanId)
         if (removed) {
-            coordinator.onProfileRemoved(id)
+            coordinator.onProfileRemoved(cleanId)
         }
         return actionResultJson(
             ok = removed,
@@ -151,8 +145,8 @@ class AppBridge(
     // =========================================================================
 
     @JavascriptInterface
-    fun selectProfile(id: String): String {
-        val selected = coordinator.selectProfile(id)
+    fun selectProfile(id: String?): String {
+        val selected = coordinator.selectProfile(id.orEmpty())
         return actionResultJson(
             ok = selected != null,
             error = if (selected == null) "cannot_select" else "",
@@ -171,11 +165,11 @@ class AppBridge(
     }
 
     @JavascriptInterface
-    fun saveProfileJson(id: String, patchJson: String): String {
-        val patch = JsonCodec.parseObject(patchJson)
+    fun saveProfileJson(id: String?, patchJson: String?): String {
+        val patch = JsonCodec.parseObject(patchJson.orEmpty())
             ?: return actionResultJson(ok = false, error = "invalid_json", profile = null)
 
-        val updated = repo.updateProfile(id) { p ->
+        val updated = repo.updateProfile(id.orEmpty()) { p ->
             val curZc = p.hr.zoneConfig
             val zcPatch = patch["hrZoneConfig"] as? Map<*, *>
             val nextZc = if (zcPatch != null) {
@@ -188,11 +182,11 @@ class AppBridge(
                 }
                 curZc.copy(
                     age = if ("age" in zm) zm.int("age", curZc.age) else curZc.age,
-                    maxHrFormula = if ("maxHrFormula" in zm) dev.stride.next.data.MaxHrFormula.parse(zm.str("maxHrFormula", curZc.maxHrFormula.name)) else curZc.maxHrFormula,
+                    maxHrFormula = if ("maxHrFormula" in zm) zm.str("maxHrFormula", curZc.maxHrFormula) else curZc.maxHrFormula,
                     customMaxHr = if ("customMaxHr" in zm) zm.int("customMaxHr", curZc.customMaxHr) else curZc.customMaxHr,
                     restingHr = if ("restingHr" in zm) zm.int("restingHr", curZc.restingHr) else curZc.restingHr,
                     lthr = if ("lthr" in zm) zm.int("lthr", curZc.lthr) else curZc.lthr,
-                    calculationMethod = if ("calculationMethod" in zm) dev.stride.next.data.HrCalcMethod.parse(zm.str("calculationMethod", curZc.calculationMethod.name)) else curZc.calculationMethod,
+                    calculationMethod = if ("calculationMethod" in zm) zm.str("calculationMethod", curZc.calculationMethod) else curZc.calculationMethod,
                     zoneCount = if ("zoneCount" in zm) zm.int("zoneCount", curZc.zoneCount) else curZc.zoneCount,
                     manualBoundsBpm = manualRaw,
                 ).normalized()
@@ -247,11 +241,11 @@ class AppBridge(
     @JavascriptInterface fun hrScan() = host.requestHrScan()
     @JavascriptInterface fun hrStopScan() = coordinator.stopHrScan()
     @JavascriptInterface fun hrFound(): String = coordinator.hrFoundJson()
-    @JavascriptInterface fun hrReconnect(profileId: String): Boolean = coordinator.reconnectHrForProfile(profileId)
+    @JavascriptInterface fun hrReconnect(profileId: String?): Boolean = coordinator.reconnectHrForProfile(profileId.orEmpty())
 
     @JavascriptInterface
-    fun hrPairForProfile(profileId: String, address: String, name: String): String {
-        val paired = coordinator.pairStrapForProfile(profileId, address, name)
+    fun hrPairForProfile(profileId: String?, address: String?, name: String?): String {
+        val paired = coordinator.pairStrapForProfile(profileId.orEmpty(), address.orEmpty(), name.orEmpty())
         return actionResultJson(
             ok = paired != null,
             error = if (paired == null) "pair_failed" else "",
@@ -260,8 +254,8 @@ class AppBridge(
     }
 
     @JavascriptInterface
-    fun hrForgetForProfile(profileId: String): String {
-        val updated = coordinator.forgetStrapForProfile(profileId)
+    fun hrForgetForProfile(profileId: String?): String {
+        val updated = coordinator.forgetStrapForProfile(profileId.orEmpty())
         return actionResultJson(
             ok = updated != null,
             error = if (updated == null) "not_found" else "",
@@ -270,18 +264,14 @@ class AppBridge(
     }
 
     @JavascriptInterface
-    fun hrStatusForProfile(profileId: String): String =
-        coordinator.hrStatusJson(profileId.ifBlank { coordinator.activeProfileId() })
-
-    @JavascriptInterface
-    fun hrStatus(): String = coordinator.hrStatusJson(coordinator.activeProfileId())
+    fun hrStatusForProfile(profileId: String?): String =
+        coordinator.hrStatusJson(profileId.orEmpty().ifBlank { coordinator.activeProfileId() })
 
     // =========================================================================
     // Safe Treadmill Commands (Zone A TreadmillBox contract)
     // =========================================================================
 
     @JavascriptInterface fun startWorkout() = coordinator.startWorkout()
-    @JavascriptInterface fun choose() = coordinator.startWorkout()
     @JavascriptInterface fun skipWarmup() = box.skipWarmup()
     @JavascriptInterface fun skipCooldown() = box.skipCooldown()
     @JavascriptInterface fun pause() = box.pauseBelt()
@@ -289,37 +279,41 @@ class AppBridge(
     @JavascriptInterface fun endWorkout() = coordinator.endActiveWorkout()
 
     @JavascriptInterface
-    fun recordSession(durationSec: Int, distanceM: Double, mode: String, hrSnapshotJson: String): String {
+    fun recordSession(durationSec: Int, distanceM: Double, mode: String?, hrSnapshotJson: String?): String {
         val activeId = coordinator.activeProfileId() ?: return actionResultJson(false, "no_profile", null)
         if (activeId == AppConfigDefaults.GUEST_ID || durationSec < 10) {
             return actionResultJson(false, "ignored", null)
         }
-        val snap = if (hrSnapshotJson.isNotBlank()) JsonCodec.parseObject(hrSnapshotJson) else null
-        val hrMethod = snap?.str("method", "") ?: ""
-        val hrBounds = (snap?.get("boundsBpm") as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList()
-        val hrSecs = (snap?.get("zoneSecs") as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList()
+        val rawSnap = hrSnapshotJson.orEmpty()
+        val snap = if (rawSnap.isNotBlank()) JsonCodec.parseObject(rawSnap) else null
+        val hrMethod = (snap?.str("method", "") ?: "").trim().take(32)
+        val hrBounds = (snap?.get("boundsBpm") as? List<*>)
+            ?.mapNotNull { (it as? Number)?.toInt()?.takeIf { b -> b in 40..230 } }
+            ?.take(4) ?: emptyList()
+        val hrSecs = (snap?.get("zoneSecs") as? List<*>)
+            ?.mapNotNull { (it as? Number)?.toInt()?.coerceAtLeast(0) }
+            ?.take(5) ?: emptyList()
         val session = WorkoutSession(
             timestampMs = System.currentTimeMillis(),
             durationSec = durationSec,
-            distanceM = distanceM,
-            mode = mode.ifBlank { "free" },
+            distanceM = if (distanceM.isFinite()) distanceM.coerceAtLeast(0.0) else 0.0,
+            mode = mode.orEmpty().trim().take(24).ifBlank { "free" },
             hrMethod = hrMethod,
             hrBoundsBpm = hrBounds,
             hrZoneSecs = hrSecs,
         )
         val updated = repo.updateProfile(activeId) { p ->
-            p.copy(history = (listOf(session) + p.history).take(30))
+            p.copy(history = listOf(session) + p.history)
         }
         return actionResultJson(ok = updated != null, error = if (updated == null) "not_found" else "", profile = updated)
     }
-    @JavascriptInterface fun end() = coordinator.endActiveWorkout()
+
     @JavascriptInterface fun home() = box.home()
     @JavascriptInterface fun speed(delta: Double) = box.stepSpeed(delta)
     @JavascriptInterface fun setSpeed(kph: Double) = box.setSpeed(kph)
     @JavascriptInterface fun setResumeSpeed(kph: Double) = box.setResumeSpeed(kph)
     @JavascriptInterface fun incline(delta: Double) = box.stepIncline(delta)
     @JavascriptInterface fun fan() = box.cycleFan()
-    @JavascriptInterface fun setFan(level: Int) = box.setFan(level)
     @JavascriptInterface fun ackDmk() = box.ackSafetyKey()
     @JavascriptInterface fun wakeState(): String = box.wakeState()
     @JavascriptInterface fun wakeBoard() = box.wakeBoard()
@@ -328,7 +322,7 @@ class AppBridge(
     @JavascriptInterface fun quitApp() = host.quitApp()
 
     // =========================================================================
-    // Hardware Info, Real-Time Developer Inspector & PhysicalLab
+    // Hardware Info & Real-Time Developer Inspector
     // =========================================================================
 
     @JavascriptInterface
@@ -342,16 +336,6 @@ class AppBridge(
                 "maxKph" to s.maxKph,
             )
         )
-    }
-
-    @JavascriptInterface
-    fun about(): String {
-        val s = box.currentState()
-        val meta = LinkedHashMap(host.buildMetadata())
-        meta["board"] = "FitPro · device 0x%02x".format(Locale.US, s.deviceId)
-        meta["coreHash"] = box.coreHash
-        meta["engineHash"] = box.engineHash
-        return JsonCodec.stringify(meta)
     }
 
     @JavascriptInterface
@@ -382,14 +366,4 @@ class AppBridge(
         meta["activeProfileId"] = coordinator.activeProfileId()
         return JsonCodec.stringify(meta)
     }
-
-    @JavascriptInterface fun labScenarios(): String = host.labScenarios()
-    @JavascriptInterface fun labBuild(): String = host.labBuild()
-    @JavascriptInterface fun labAutostart(): String = host.labAutostart()
-    @JavascriptInterface fun labStartRun(ids: String): String = host.labStartRun(ids, coordinator.activeLanguage())
-    @JavascriptInterface fun labBegin(id: String) = host.labBegin(id)
-    @JavascriptInterface fun labMark(text: String) = host.labMark(text)
-    @JavascriptInterface fun labEnd(id: String, resultJson: String) = host.labEnd(id, resultJson)
-    @JavascriptInterface fun labFinish(summaryJson: String): String = host.labFinish(summaryJson)
-    @JavascriptInterface fun labReports(): String = host.labReports()
 }

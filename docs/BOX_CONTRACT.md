@@ -1,6 +1,6 @@
 # `TreadmillBox` — Frozen Control Box Contract (`v1.0.0`)
 
-> **Purpose**: Single-page reference required for a developer or an AI agent to build a **complete treadmill console UI from a blank slate** (Jetpack Compose, WebView, Kotlin Views, etc.) on top of `dev.stride:treadmill-box:1.0.0` without ever reading or touching motor/USB code.
+> **Purpose**: Single-page reference required for a developer or an AI agent to build a **complete treadmill console UI from a blank slate** (Jetpack Compose, WebView, Kotlin Views, etc.) on top of `:core-android` (`TreadmillBox`) without ever reading or touching motor/USB code.
 
 ---
 
@@ -17,25 +17,18 @@
 ## 2. Connecting a Brand-New App in 3 Steps
 
 ### A. Gradle Dependency
-- **Standalone UI repository** (consuming the published AAR from `mavenLocal()` or GitHub Packages):
-  ```kotlin
-  dependencies {
-      implementation("dev.stride:treadmill-box:1.0.0")
-  }
-  ```
-- **Monorepo (`strideNext`)**:
-  ```kotlin
-  dependencies {
-      implementation(project(":core-android"))
-  }
-  ```
-*(Android Manifest Merger automatically injects `android.hardware.usb.host` and `KILL_BACKGROUND_PROCESSES` from the AAR — your UI manifest needs zero USB permissions.)*
+```kotlin
+dependencies {
+    implementation(project(":core-android"))
+}
+```
+*(Android Manifest Merger automatically injects `android.hardware.usb.host` and `KILL_BACKGROUND_PROCESSES` from `:core-android` — your UI manifest needs zero USB permissions.)*
 
-### B. Minimal Activity Wiring (Real Hardware vs. Emulator Simulator)
+### B. Minimal Activity Wiring
 ```kotlin
 class MinimalTreadmillActivity : Activity() {
-    // Use TreadmillBox.get(this) on a treadmill console,
-    // or TreadmillBox.createSimulated() when prototyping on an Android emulator!
+    // Tip: to prototype UI changes without a treadmill, open app/src/main/assets/app/index.html
+    // directly in a desktop browser (bridge.js includes a 5 Hz simulator).
     private val box: TreadmillBox by lazy { TreadmillBox.get(this) }
 
     private val listener = TreadmillBox.Listener { state, usb ->

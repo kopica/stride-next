@@ -1,6 +1,7 @@
 package dev.stride.next.data
 
 import android.content.Context
+import android.util.Log
 import dev.stride.next.data.JsonCodec.str
 import java.io.File
 import java.io.FileOutputStream
@@ -32,6 +33,7 @@ data class LegacySettingsSnapshot(
 interface ConfigStore {
     fun readDocument(): String?
     fun writeDocument(json: String)
+    fun backupCorruptDocument() {}
     fun readLegacySnapshot(): LegacySettingsSnapshot? = null
 }
 
@@ -42,6 +44,7 @@ interface ConfigStore {
 class AndroidConfigStore(context: Context) : ConfigStore {
 
     companion object {
+        private const val TAG = "StrideConfig"
         const val FILE_NAME = "app_config_v1.json"
 
         // Legacy UI v1 SharedPreferences keys kept solely for one-time upgrade migration.
@@ -67,8 +70,23 @@ class AndroidConfigStore(context: Context) : ConfigStore {
 
     override fun readDocument(): String? = try {
         if (file.isFile) file.readText(Charsets.UTF_8) else null
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        Log.e(TAG, "Failed to read $FILE_NAME: ${e.message}")
         null
+    }
+
+    override fun backupCorruptDocument() {
+        try {
+            if (file.isFile) {
+                val backup = File(appContext.filesDir, "$FILE_NAME.corrupt")
+                if (backup.exists()) backup.delete()
+                if (!file.renameTo(backup)) {
+                    Log.w(TAG, "Could not rename corrupt $FILE_NAME to ${backup.name}")
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to back up corrupt $FILE_NAME: ${e.message}")
+        }
     }
 
     private fun writeSynced(target: File, bytes: ByteArray) {
@@ -88,9 +106,13 @@ class AndroidConfigStore(context: Context) : ConfigStore {
                 writeSynced(file, bytes)
                 tmpFile.delete()
             }
-        } catch (_: Exception) {
-            // Best-effort fallback
-            try { writeSynced(file, bytes) } catch (_: Exception) {}
+        } catch (e: Exception) {
+            Log.w(TAG, "Atomic write of $FILE_NAME failed (${e.message}), trying direct write")
+            try {
+                writeSynced(file, bytes)
+            } catch (e2: Exception) {
+                Log.e(TAG, "Direct write of $FILE_NAME failed: ${e2.message}")
+            }
         }
     }
 
@@ -142,7 +164,8 @@ class AndroidConfigStore(context: Context) : ConfigStore {
                 uiScale = try { prefs.getInt(LEGACY_UI_SCALE, AppConfigDefaults.DEFAULT_UI_SCALE) } catch (_: ClassCastException) { AppConfigDefaults.DEFAULT_UI_SCALE },
             )
         }
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        Log.w(TAG, "Failed to read legacy preferences: ${e.message}")
         null
     }
 }
@@ -167,6 +190,7 @@ class ProfileRepository(private val store: ConfigStore) {
         if (!raw.isNullOrBlank()) {
             val parsed = AppDocument.fromJson(raw)
             if (parsed != null) return parsed
+            store.backupCorruptDocument()
         }
         val legacy = store.readLegacySnapshot()
         if (legacy != null) {
@@ -197,20 +221,28 @@ class ProfileRepository(private val store: ConfigStore) {
         val seenNames = LinkedHashSet<String>()
         val profiles = ArrayList<UserProfile>(legacy.people.size)
 
+        val cleanedPeople = ArrayList<Pair<LegacySettingsSnapshot.LegacyPerson, String>>(legacy.people.size)
+        val dedupNames = LinkedHashSet<String>()
+        for (lp in legacy.people) {
+            val cleanName = AppConfigDefaults.normalizeName(lp.name)
+            if (cleanName.isBlank() || !dedupNames.add(cleanName.lowercase())) continue
+            cleanedPeople.add(lp to cleanName)
+        }
+
         // Only attach a legacy single strap to one unambiguous owner so we never
         // leak one user's chest strap onto other household profiles.
+        val cleanDefaultWalker = AppConfigDefaults.normalizeName(legacy.defaultWalker)
         val strapOwnerName = when {
             legacy.hrAddr.isBlank() -> null
-            legacy.defaultWalker.isNotBlank() &&
-                legacy.people.any { it.name.equals(legacy.defaultWalker, ignoreCase = true) } ->
-                legacy.defaultWalker
-            legacy.people.size == 1 -> legacy.people.first().name
+            cleanDefaultWalker.isNotBlank() &&
+                cleanedPeople.any { (_, n) -> n.equals(cleanDefaultWalker, ignoreCase = true) } ->
+                cleanDefaultWalker
+            cleanedPeople.size == 1 -> cleanedPeople.first().second
             else -> null
         }
 
-        for ((idx, lp) in legacy.people.withIndex()) {
-            val cleanName = AppConfigDefaults.normalizeName(lp.name)
-            if (cleanName.isBlank() || cleanName.lowercase() in seenNames) continue
+        for ((idx, pair) in cleanedPeople.withIndex()) {
+            val (lp, cleanName) = pair
             val id = if (lp.id.isNotBlank() && lp.id != AppConfigDefaults.GUEST_ID && lp.id !in takenIds) {
                 lp.id
             } else {
@@ -291,6 +323,7 @@ class ProfileRepository(private val store: ConfigStore) {
             schemaVersion = AppConfigDefaults.SCHEMA_VERSION,
             global = GlobalConfig(),
             profiles = if (keepProfiles) doc.profiles else emptyList(),
+            extensions = if (keepProfiles) doc.extensions else emptyMap(),
         )
         guest = UserProfile.guest(doc.global.language)
         persistLocked()
@@ -358,7 +391,7 @@ class ProfileRepository(private val store: ConfigStore) {
         val finalName = if (candidate.name.isBlank() ||
             doc.profiles.any { it.id != current.id && it.name.equals(candidate.name, ignoreCase = true) }
         ) current.name else candidate.name
-        val updated = candidate.copy(name = finalName).normalized()
+        val updated = if (finalName == candidate.name) candidate else candidate.copy(name = finalName)
         val nextList = doc.profiles.toMutableList().apply { set(idx, updated) }
         doc = doc.copy(profiles = nextList)
         persistLocked()
@@ -389,13 +422,4 @@ class ProfileRepository(private val store: ConfigStore) {
         updateProfile(profileId) { p ->
             p.copy(hr = p.hr.copy(address = "", name = ""))
         }
-
-    /** Serializes the full state (including current Guest profile if allowed) for WebView bridges. */
-    fun exportJson(): String = synchronized(lock) {
-        val root = LinkedHashMap<String, Any?>(doc.toMap())
-        if (doc.global.allowGuest) {
-            root["guest"] = guest.toMap()
-        }
-        JsonCodec.stringify(root, indent = 0)
-    }
 }

@@ -123,6 +123,25 @@ object AppConfigDefaults {
         else -> HR_AUTO
     }
 
+    fun normalizeMaxHrFormula(raw: String?): String = when (raw?.trim()?.uppercase()) {
+        "TANAKA" -> "TANAKA"
+        "MANUAL" -> "MANUAL"
+        else -> "FOX"
+    }
+
+    fun normalizeHrCalcMethod(raw: String?): String = when (raw?.trim()?.uppercase()) {
+        "KARVONEN_HRR" -> "KARVONEN_HRR"
+        "PERCENT_LTHR" -> "PERCENT_LTHR"
+        "MANUAL" -> "MANUAL"
+        else -> "PERCENT_MAX"
+    }
+
+    fun isStrictlyIncreasingBounds(bounds: List<Int>): Boolean =
+        bounds.isNotEmpty() &&
+            bounds.first() >= 40 &&
+            bounds.last() <= 230 &&
+            (0 until bounds.size - 1).all { bounds[it] < bounds[it + 1] }
+
     fun normalizeBrightness(raw: String?): String = when (raw?.trim()?.lowercase()) {
         BRIGHT_DIM -> BRIGHT_DIM
         BRIGHT_BRIGHT -> BRIGHT_BRIGHT
@@ -168,9 +187,9 @@ object AppConfigDefaults {
 
     fun freshId(name: String, taken: Set<String>): String {
         val base = slugify(name)
-        if (base !in taken && base != GUEST_ID) return base
+        if (base !in taken) return base
         var n = 2
-        while ("${base}_$n" in taken || "${base}_$n" == GUEST_ID) n++
+        while ("${base}_$n" in taken) n++
         return "${base}_$n"
     }
 }
@@ -192,7 +211,7 @@ data class GlobalConfig(
         uiScale = AppConfigDefaults.clampUiScale(uiScale),
     )
 
-    /** Maps brightness preset to Android `WindowManager.LayoutParams.screenBrightness` (`-1f` = system). */
+    /** Maps brightness preset to Android `WindowManager.LayoutParams.screenBrightness` (`0.25f`, `0.65f`, or `1.0f`). */
     fun brightnessFloat(): Float = when (AppConfigDefaults.normalizeBrightness(brightness)) {
         AppConfigDefaults.BRIGHT_DIM -> 0.25f
         AppConfigDefaults.BRIGHT_BRIGHT -> 1.0f
@@ -228,6 +247,71 @@ data class GlobalConfig(
     }
 }
 
+/** Stored per-person HR zone parameters (calculations live solely in `hr-zones.js`). */
+data class HeartRateZoneConfig(
+    val age: Int = 35,
+    val maxHrFormula: String = "FOX",
+    val customMaxHr: Int = 190,
+    val restingHr: Int = 60,
+    val lthr: Int = 0,
+    val calculationMethod: String = "PERCENT_MAX",
+    val zoneCount: Int = 5,
+    val manualBoundsBpm: List<Int> = emptyList(),
+) {
+    fun normalized(): HeartRateZoneConfig {
+        val cnt = zoneCount.coerceIn(3, 5)
+        val normMethod = AppConfigDefaults.normalizeHrCalcMethod(calculationMethod)
+        val cleanManual = if (manualBoundsBpm.size == cnt - 1 && AppConfigDefaults.isStrictlyIncreasingBounds(manualBoundsBpm)) {
+            manualBoundsBpm
+        } else {
+            emptyList()
+        }
+        return copy(
+            age = age.coerceIn(10, 100),
+            maxHrFormula = AppConfigDefaults.normalizeMaxHrFormula(maxHrFormula),
+            customMaxHr = customMaxHr.coerceIn(120, 230),
+            restingHr = restingHr.coerceIn(30, 120),
+            lthr = if (lthr > 0) lthr.coerceIn(80, 220) else 0,
+            calculationMethod = if (normMethod == "MANUAL" && cleanManual.isEmpty()) "PERCENT_MAX" else normMethod,
+            zoneCount = cnt,
+            manualBoundsBpm = cleanManual,
+        )
+    }
+
+    fun toMap(): Map<String, Any?> {
+        val n = normalized()
+        return linkedMapOf(
+            "age" to n.age,
+            "maxHrFormula" to n.maxHrFormula,
+            "customMaxHr" to n.customMaxHr,
+            "restingHr" to n.restingHr,
+            "lthr" to n.lthr,
+            "calculationMethod" to n.calculationMethod,
+            "zoneCount" to n.zoneCount,
+            "manualBoundsBpm" to n.manualBoundsBpm,
+        )
+    }
+
+    companion object {
+        fun fromMap(map: Map<String, Any?>?): HeartRateZoneConfig {
+            if (map == null) return HeartRateZoneConfig()
+            val manual = (map["manualBoundsBpm"] as? List<*>)
+                ?.mapNotNull { (it as? Number)?.toInt() }
+                ?: emptyList()
+            return HeartRateZoneConfig(
+                age = map.int("age", 35),
+                maxHrFormula = map.str("maxHrFormula", "FOX"),
+                customMaxHr = map.int("customMaxHr", 190),
+                restingHr = map.int("restingHr", 60),
+                lthr = map.int("lthr", 0),
+                calculationMethod = map.str("calculationMethod", "PERCENT_MAX"),
+                zoneCount = map.int("zoneCount", 5),
+                manualBoundsBpm = manual,
+            ).normalized()
+        }
+    }
+}
+
 /** Exclusive per-person heart-rate sensor pairing, source policy, and HR zones. */
 data class HrPrefs(
     val source: String = AppConfigDefaults.DEFAULT_HR_SOURCE,
@@ -246,15 +330,11 @@ data class HrPrefs(
 
     fun toMap(): Map<String, Any?> {
         val n = normalized()
-        val zc = n.zoneConfig
         return linkedMapOf(
             "source" to n.source,
             "address" to n.address,
             "name" to n.name,
-            "zoneConfig" to zc.toMap(),
-            "zoneCount" to zc.zoneCount,
-            "zoneBounds" to HeartRateZoneEngine.computeBoundsBpm(zc),
-            "maxHr" to zc.effectiveMaxHr(),
+            "zoneConfig" to n.zoneConfig.toMap(),
         )
     }
 
@@ -270,12 +350,12 @@ data class HrPrefs(
                 val legacyMax = map.int("maxHr", 190)
                 val legacyBounds = (map["zoneBounds"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList()
                 HeartRateZoneConfig(
-                    maxHrFormula = if (map["maxHr"] != null) MaxHrFormula.MANUAL else MaxHrFormula.FOX,
+                    maxHrFormula = if (map["maxHr"] != null) "MANUAL" else "FOX",
                     customMaxHr = legacyMax,
-                    calculationMethod = if (legacyBounds.size == legacyCnt - 1 && HeartRateZoneEngine.isStrictlyIncreasing(legacyBounds)) {
-                        HrCalcMethod.MANUAL
+                    calculationMethod = if (legacyBounds.size == legacyCnt - 1 && AppConfigDefaults.isStrictlyIncreasingBounds(legacyBounds)) {
+                        "MANUAL"
                     } else {
-                        HrCalcMethod.PERCENT_MAX
+                        "PERCENT_MAX"
                     },
                     zoneCount = legacyCnt,
                     manualBoundsBpm = legacyBounds,
@@ -356,9 +436,13 @@ data class WorkoutSession(
             val dist = map.dbl("distanceM", 0.0).coerceAtLeast(0.0)
             val mode = map.str("mode", "free").ifBlank { "free" }
             if (ts <= 0L || dur <= 0) return null
-            val bounds = (map["hrBoundsBpm"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList()
-            val zSecs = (map["hrZoneSecs"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList()
-            return WorkoutSession(ts, dur, dist, mode, map.str("hrMethod", ""), bounds, zSecs)
+            val bounds = (map["hrBoundsBpm"] as? List<*>)
+                ?.mapNotNull { (it as? Number)?.toInt()?.takeIf { b -> b in 40..230 } }
+                ?.take(4) ?: emptyList()
+            val zSecs = (map["hrZoneSecs"] as? List<*>)
+                ?.mapNotNull { (it as? Number)?.toInt()?.coerceAtLeast(0) }
+                ?.take(5) ?: emptyList()
+            return WorkoutSession(ts, dur, dist, mode.take(24), map.str("hrMethod", "").take(32), bounds, zSecs)
         }
     }
 }

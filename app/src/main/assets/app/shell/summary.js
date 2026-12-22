@@ -10,12 +10,6 @@
   function t(k, vars) { return global.STRIDE_I18N.t(k, vars); }
   function esc(s) { return global.STRIDE_I18N.esc(s); }
 
-  function initials(name) {
-    var parts = String(name || '?').trim().split(/\s+/);
-    if (parts.length >= 2) return (parts[0].charAt(0) + parts[1].charAt(0)).toUpperCase();
-    return String(name || '?').trim().slice(0, 2).toUpperCase();
-  }
-
   function render(container, rawState, profile, appState) {
     if (!container) return;
     var p = profile || { name: 'Guest', color: '#39e0ff', isGuest: true, language: 'fr', unitSystem: 'metric' };
@@ -51,13 +45,14 @@
         '</div>';
     }
 
+    var hasProfile = !!(appState && appState.activeProfile);
     container.innerHTML =
       '<div class="sum-wrap">' +
         '<div class="sum-head">' +
           '<div class="v2-avatar hub-avatar" style="background:' + esc(p.color || '#39e0ff') + ';color:#ffffff;margin-right:22px;margin-bottom:0">' +
             (p.isGuest
-              ? (global.STRIDE_ICONS ? global.STRIDE_ICONS.guestSvg(42) : '?')
-              : (global.STRIDE_ICONS ? global.STRIDE_ICONS.avatarContent(p, 44) : esc(initials(displayName)))) +
+              ? global.STRIDE_ICONS.guestSvg(42)
+              : global.STRIDE_ICONS.avatarContent(p, 44)) +
           '</div>' +
           '<div>' +
             '<h1>' + esc(t('summary_title', { name: displayName })) + '</h1>' +
@@ -66,18 +61,18 @@
         '</div>' +
         '<div class="sum-grid">' + cardsHtml + '</div>' +
         '<div class="sum-actions">' +
-          '<button type="button" class="v2-btn pri" id="sumBtnHub">' + esc(t('btn_back_hub')) + '</button>' +
-          '<button type="button" class="v2-btn" id="sumBtnHome">' + esc(t('btn_back_home')) + '</button>' +
+          (hasProfile ? '<button type="button" class="v2-btn pri" id="sumBtnHub">' + esc(t('btn_back_hub')) + '</button>' : '') +
+          '<button type="button" class="v2-btn' + (hasProfile ? '' : ' pri') + '" id="sumBtnHome">' + esc(t('btn_back_home')) + '</button>' +
         '</div>' +
       '</div>';
 
-    STRIDE_TOUCH.tap(document.getElementById('sumBtnHub'), function () {
-      STRIDE_BRIDGE.home();
-      if (global.STRIDE_APP) {
-        var st = global.STRIDE_APP.getState();
-        global.STRIDE_APP.setScreen(st && st.activeProfile ? 'hub' : 'home');
-      }
-    });
+    var hubBtn = document.getElementById('sumBtnHub');
+    if (hubBtn) {
+      STRIDE_TOUCH.tap(hubBtn, function () {
+        STRIDE_BRIDGE.home();
+        if (global.STRIDE_APP) global.STRIDE_APP.setScreen('hub');
+      });
+    }
     STRIDE_TOUCH.tap(document.getElementById('sumBtnHome'), function () {
       STRIDE_BRIDGE.home();
       if (global.STRIDE_APP) global.STRIDE_APP.returnToHome();

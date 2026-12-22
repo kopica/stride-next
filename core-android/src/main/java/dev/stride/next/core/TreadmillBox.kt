@@ -137,12 +137,6 @@ interface TreadmillBox {
             context: Context,
             siblingPackagesToStop: List<String> = listOf("dev.stride.hud"),
         ): TreadmillBox = RealTreadmillBox.getInstance(context, siblingPackagesToStop)
-
-        /**
-         * Create an isolated in-memory simulated [TreadmillBox] for building and testing
-         * a brand-new UI on an Android emulator or tablet without a physical treadmill.
-         */
-        fun createSimulated(): SimulatedTreadmillBox = SimulatedTreadmillBox()
     }
 }
 

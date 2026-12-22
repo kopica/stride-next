@@ -1,5 +1,6 @@
 package dev.stride.next.data
 
+import dev.stride.next.InMemoryConfigStore
 import dev.stride.next.core.TreadmillBox
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,22 +11,9 @@ import org.junit.Test
 
 class ProfileRepositoryTest {
 
-    private class InMemoryStore(
-        var json: String? = null,
-        var legacy: LegacySettingsSnapshot? = null,
-    ) : ConfigStore {
-        var writes = 0
-        override fun readDocument(): String? = json
-        override fun writeDocument(json: String) {
-            this.json = json
-            writes++
-        }
-        override fun readLegacySnapshot(): LegacySettingsSnapshot? = legacy
-    }
-
     @Test
     fun crudProfilesAndSlugGeneration() {
-        val store = InMemoryStore()
+        val store = InMemoryConfigStore()
         val repo = ProfileRepository(store)
 
         val eve = repo.addProfile("  Éve  ")
@@ -56,7 +44,7 @@ class ProfileRepositoryTest {
         assertNull(repo.renameProfile(eve.id, "BOB"))
 
         // Persist & reload round-trip
-        val reloaded = ProfileRepository(InMemoryStore(json = store.json))
+        val reloaded = ProfileRepository(InMemoryConfigStore(json = store.json))
         assertEquals(2, reloaded.profiles().size)
         assertEquals("Céline", reloaded.profileById("eve")?.name)
         assertEquals("Bob", reloaded.profileById("bob")?.name)
@@ -68,7 +56,7 @@ class ProfileRepositoryTest {
 
     @Test
     fun perPersonSettingsAreStrictlyIsolatedAndClamped() {
-        val store = InMemoryStore()
+        val store = InMemoryConfigStore()
         val repo = ProfileRepository(store)
         val alice = repo.addProfile("Alice")!!
         val bob = repo.addProfile("Bob")!!
@@ -127,15 +115,15 @@ class ProfileRepositoryTest {
 
     @Test
     fun pairingStrapPromotesGripsModeToAutoAndForgetOnlyAffectsTarget() {
-        val repo = ProfileRepository(InMemoryStore())
+        val repo = ProfileRepository(InMemoryConfigStore())
         val alice = repo.addProfile("Alice")!!
         val bob = repo.addProfile("Bob")!!
 
         val customZones = HeartRateZoneConfig(
             age = 48,
-            maxHrFormula = MaxHrFormula.TANAKA,
+            maxHrFormula = "TANAKA",
             restingHr = 52,
-            calculationMethod = HrCalcMethod.KARVONEN_HRR,
+            calculationMethod = "KARVONEN_HRR",
             zoneCount = 4,
         )
         repo.updateProfile(alice.id) { it.copy(hr = HrPrefs(source = "grips", zoneConfig = customZones)) }
@@ -146,22 +134,22 @@ class ProfileRepositoryTest {
         assertEquals("AA:11:22:33:44:55", pairedAlice.hr.address)
         // Regression test: pairing a strap must preserve custom HR zone settings
         assertEquals(48, pairedAlice.hr.zoneConfig.age)
-        assertEquals(MaxHrFormula.TANAKA, pairedAlice.hr.zoneConfig.maxHrFormula)
+        assertEquals("TANAKA", pairedAlice.hr.zoneConfig.maxHrFormula)
         assertEquals(52, pairedAlice.hr.zoneConfig.restingHr)
-        assertEquals(HrCalcMethod.KARVONEN_HRR, pairedAlice.hr.zoneConfig.calculationMethod)
+        assertEquals("KARVONEN_HRR", pairedAlice.hr.zoneConfig.calculationMethod)
         assertEquals(4, pairedAlice.hr.zoneConfig.zoneCount)
 
         repo.forgetHeartRateStrap(alice.id)
         val afterForget = repo.profileById(alice.id)!!
         assertEquals("", afterForget.hr.address)
         assertEquals(48, afterForget.hr.zoneConfig.age)
-        assertEquals(HrCalcMethod.KARVONEN_HRR, afterForget.hr.zoneConfig.calculationMethod)
+        assertEquals("KARVONEN_HRR", afterForget.hr.zoneConfig.calculationMethod)
         assertEquals("11:22:33:44:55:66", repo.profileById(bob.id)!!.hr.address)
     }
 
     @Test
     fun guestProfileIsEphemeralAndRespectsAllowGuest() {
-        val store = InMemoryStore()
+        val store = InMemoryConfigStore()
         val repo = ProfileRepository(store)
         val initialWrites = store.writes
 
@@ -205,7 +193,7 @@ class ProfileRepositoryTest {
             brightness = "bright",
             uiScale = 110,
         )
-        val store = InMemoryStore(legacy = legacy)
+        val store = InMemoryConfigStore(legacy = legacy)
         val repo = ProfileRepository(store)
 
         assertEquals("en", repo.global().language)
@@ -245,7 +233,7 @@ class ProfileRepositoryTest {
             hrAddr = "AA:BB:CC:DD:EE:FF",
             hrName = "Shared Strap",
         )
-        val repo = ProfileRepository(InMemoryStore(legacy = legacy))
+        val repo = ProfileRepository(InMemoryConfigStore(legacy = legacy))
         assertEquals("", repo.profileById("a")!!.hr.address)
         assertEquals("", repo.profileById("b")!!.hr.address)
     }
@@ -268,7 +256,7 @@ class ProfileRepositoryTest {
             }
         """.trimIndent()
 
-        val store = InMemoryStore(json = raw)
+        val store = InMemoryConfigStore(json = raw)
         val repo = ProfileRepository(store)
         val alice = repo.profileById("alice")!!
         assertEquals("future_hud_9", alice.hudId)
@@ -277,13 +265,74 @@ class ProfileRepositoryTest {
 
         // Mutation still preserves extensions
         repo.updateProfile("alice") { it.copy(language = "en") }
-        val reloaded = ProfileRepository(InMemoryStore(json = store.json))
+        val reloaded = ProfileRepository(InMemoryConfigStore(json = store.json))
         assertEquals("person.alice", reloaded.profileById("alice")?.extensions?.get("haPerson"))
         assertEquals(true, reloaded.document().extensions["customRoot"])
 
-        // Corrupt JSON falls back safely instead of throwing
-        val broken = ProfileRepository(InMemoryStore(json = "{corrupt"))
+        // Corrupt JSON triggers backup and falls back safely instead of throwing
+        val brokenStore = InMemoryConfigStore(json = "{corrupt")
+        val broken = ProfileRepository(brokenStore)
+        assertEquals(1, brokenStore.corruptBackups)
         assertTrue(broken.profiles().isEmpty())
         assertEquals("fr", broken.global().language)
+    }
+
+    @Test
+    fun legacySingleUserWithWhitespaceRetainsStrapAndResetGlobalPreservesExtensions() {
+        val legacy = LegacySettingsSnapshot(
+            people = listOf(LegacySettingsSnapshot.LegacyPerson("a", "  Alice  ", "kph")),
+            defaultWalker = "",
+            hrSource = "strap",
+            hrAddr = "AA:BB:CC:DD:EE:FF",
+            hrName = "Polar H10",
+        )
+        val repo = ProfileRepository(InMemoryConfigStore(legacy = legacy))
+        assertEquals("AA:BB:CC:DD:EE:FF", repo.profileById("a")!!.hr.address)
+
+        // resetGlobal(keepProfiles = true) preserves root extensions while syncing guest language
+        val store = InMemoryConfigStore(
+            json = """{"schemaVersion":1,"global":{"language":"en"},"profiles":[{"id":"a","name":"Alice"}],"extensions":{"keepMe":42}}"""
+        )
+        val repo2 = ProfileRepository(store)
+        repo2.resetGlobal(keepProfiles = true)
+        assertEquals(42L, repo2.document().extensions["keepMe"])
+        assertEquals(1, repo2.profiles().size)
+        assertEquals("fr", repo2.guestProfile().language)
+    }
+
+    @Test
+    fun heartRateZoneConfigNormalizesAndMigratesLegacyFlatFields() {
+        val badManual = HeartRateZoneConfig(
+            age = 5,
+            maxHrFormula = "UNKNOWN",
+            customMaxHr = 300,
+            restingHr = 20,
+            lthr = 250,
+            calculationMethod = "MANUAL",
+            zoneCount = 4,
+            manualBoundsBpm = listOf(140, 130, 160), // not strictly ascending
+        ).normalized()
+        assertEquals(10, badManual.age)
+        assertEquals("FOX", badManual.maxHrFormula)
+        assertEquals(230, badManual.customMaxHr)
+        assertEquals(30, badManual.restingHr)
+        assertEquals(220, badManual.lthr)
+        assertEquals("PERCENT_MAX", badManual.calculationMethod)
+        assertTrue(badManual.manualBoundsBpm.isEmpty())
+
+        // Legacy flat HrPrefs fields migrate cleanly
+        val migrated = HrPrefs.fromMap(
+            mapOf(
+                "source" to "auto",
+                "zoneCount" to 3,
+                "maxHr" to 180,
+                "zoneBounds" to listOf(125, 155),
+            )
+        )
+        assertEquals(3, migrated.zoneConfig.zoneCount)
+        assertEquals("MANUAL", migrated.zoneConfig.maxHrFormula)
+        assertEquals(180, migrated.zoneConfig.customMaxHr)
+        assertEquals("MANUAL", migrated.zoneConfig.calculationMethod)
+        assertEquals(listOf(125, 155), migrated.zoneConfig.manualBoundsBpm)
     }
 }

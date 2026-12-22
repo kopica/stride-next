@@ -1,9 +1,10 @@
 package dev.stride.next.bridge
 
-import dev.stride.next.core.HrSourceMode
-import dev.stride.next.core.TreadmillBox
-import dev.stride.next.core.UsbLinkState
-import dev.stride.next.data.ConfigStore
+import dev.stride.next.FakeBridgeHost
+import dev.stride.next.FakeHeartRateController
+import dev.stride.next.FakeTreadmillBox
+import dev.stride.next.InMemoryConfigStore
+import dev.stride.next.data.AppConfigDefaults
 import dev.stride.next.data.JsonCodec
 import dev.stride.next.data.JsonCodec.arr
 import dev.stride.next.data.JsonCodec.bool
@@ -11,112 +12,36 @@ import dev.stride.next.data.JsonCodec.int
 import dev.stride.next.data.JsonCodec.obj
 import dev.stride.next.data.JsonCodec.str
 import dev.stride.next.data.ProfileRepository
-import dev.stride.next.engine.EngineSession
-import dev.stride.next.engine.EngineState
-import dev.stride.next.engine.FlightRecorder
-import dev.stride.next.session.HeartRateController
 import dev.stride.next.session.HeartRateDevice
 import dev.stride.next.session.SessionCoordinator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppBridgeTest {
 
-    private class MemStore : ConfigStore {
-        var data: String? = null
-        override fun readDocument(): String? = data
-        override fun writeDocument(json: String) { data = json }
-    }
-
-    private class StubHr : HeartRateController {
-        override var available = true
-        override var scanning = false
-        override var connected = false
-        override var battery = -1
-        var addr = ""
-        override fun bpm(): Int = 0
-        override fun activeAddress(): String = addr
-        override fun scan() { scanning = true }
-        override fun stopScan() { scanning = false }
-        override fun discoveredDevices(): List<HeartRateDevice> =
-            listOf(HeartRateDevice("AA:BB:CC:DD:EE:01", "Polar H10", -52))
-        override fun connect(address: String) { addr = address; connected = true }
-        override fun disconnect() { addr = ""; connected = false }
-    }
-
-    private class StubBox : TreadmillBox {
-        override val coreHash = "core12345678"
-        override val engineHash = "eng123456789"
-        var st = EngineState(session = EngineSession.WELCOME, boardMode = 1, boardOk = true)
-        var lastWarmupMs = 0L
-        var lastWarmupKph = 0.0
-        var lastCooldownMs = 0L
-        var lastHrMode = HrSourceMode.AUTO
-        var lastExternalBpm = 0
-
-        override fun currentState(): EngineState = st
-        override fun usbState(): UsbLinkState = UsbLinkState.CONNECTED
-        override fun usbError(): String? = null
-        override fun addListener(listener: TreadmillBox.Listener) {}
-        override fun removeListener(listener: TreadmillBox.Listener) {}
-        override fun startWorkout() { st = st.copy(session = EngineSession.ACTIVE) }
-        override fun skipWarmup() {}
-        override fun skipCooldown() {}
-        override fun pauseBelt() { st = st.copy(session = EngineSession.PAUSED) }
-        override fun resumeBelt() { st = st.copy(session = EngineSession.ACTIVE) }
-        override fun endWorkout() { st = st.copy(session = EngineSession.SUMMARY) }
-        override fun endWorkout(cooldownMs: Long) { lastCooldownMs = cooldownMs; st = st.copy(session = EngineSession.SUMMARY) }
-        override fun home() { st = st.copy(session = EngineSession.WELCOME) }
-        override fun stepSpeed(deltaKph: Double) {}
-        override fun setSpeed(kph: Double) {}
-        override fun setResumeSpeed(kph: Double) {}
-        override fun stepIncline(deltaPct: Double) {}
-        override fun cycleFan() {}
-        override fun setFan(level: Int) {}
-        override fun ackSafetyKey() {}
-        override fun wakeState(): String = "awake"
-        override fun wakeBoard() {}
-        override fun configureWorkout(warmupMs: Long, warmupKph: Double, cooldownMs: Long) {
-            lastWarmupMs = warmupMs; lastWarmupKph = warmupKph; lastCooldownMs = cooldownMs
-        }
-        override fun setHeartRateMode(mode: HrSourceMode) { lastHrMode = mode }
-        override fun reportExternalHeartRate(bpm: Int) { lastExternalBpm = bpm }
-        override fun dumpFlightBox(reason: String): String? = "/tmp/flight.jsonl"
-        override fun recordMarker(tag: String, text: String) {}
-        override fun flightSnapshot(): List<FlightRecorder.Event> = emptyList()
-    }
-
-    private class StubHost : BridgeHost {
-        var brightnessApplies = 0
-        var scanRequests = 0
-        var quitCalls = 0
-        override fun applyBrightness() { brightnessApplies++ }
-        override fun dimScreen(on: Boolean) {}
-        override fun requestHrScan() { scanRequests++ }
-        override fun quitApp() { quitCalls++ }
-        override fun buildMetadata(): Map<String, Any?> = linkedMapOf("version" to "2.0.0", "build" to 2, "android" to "7.0")
-        override fun labScenarios(): String = """{"scenarios":[]}"""
-        override fun labBuild(): String = """{"version":"2.0.0"}"""
-        override fun labAutostart(): String = ""
-        override fun labStartRun(ids: String, language: String): String = "run-1"
-        override fun labBegin(id: String) {}
-        override fun labMark(text: String) {}
-        override fun labEnd(id: String, resultJson: String) {}
-        override fun labFinish(summaryJson: String): String = "/tmp/report.json"
-        override fun labReports(): String = "[]"
+    private fun newFixture(): Triple<AppBridge, FakeTreadmillBox, FakeHeartRateController> {
+        val repo = ProfileRepository(InMemoryConfigStore())
+        val box = FakeTreadmillBox()
+        val hr = FakeHeartRateController(
+            devices = listOf(HeartRateDevice("AA:BB:CC:DD:EE:01", "Polar H10", -52))
+        )
+        val coord = SessionCoordinator(box, repo, hr)
+        val host = FakeBridgeHost()
+        return Triple(AppBridge(box, repo, coord, host), box, hr)
     }
 
     @Test
     fun fullBridgeFlowCreateSelectCustomizePairAndInspect() {
-        val repo = ProfileRepository(MemStore())
-        val box = StubBox()
-        val hr = StubHr()
+        val repo = ProfileRepository(InMemoryConfigStore())
+        val box = FakeTreadmillBox()
+        val hr = FakeHeartRateController(
+            devices = listOf(HeartRateDevice("AA:BB:CC:DD:EE:01", "Polar H10", -52))
+        )
         val coord = SessionCoordinator(box, repo, hr)
-        val host = StubHost()
+        val host = FakeBridgeHost()
         val bridge = AppBridge(box, repo, coord, host)
 
         // Update global settings
@@ -141,7 +66,7 @@ class AppBridgeTest {
         val dup = JsonCodec.parseObject(bridge.createProfile("ALICE", ""))!!
         assertFalse(dup.bool("ok"))
 
-        // Select Alice & save her exclusive settings
+        // Select Alice & save her exclusive settings including hr_chart + hrZoneConfig + icon
         val sel = JsonCodec.parseObject(bridge.selectProfile(aliceId))!!
         assertTrue(sel.bool("ok"))
         assertEquals(aliceId, sel.obj("state")?.str("activeProfileId"))
@@ -149,11 +74,14 @@ class AppBridgeTest {
         val saved = JsonCodec.parseObject(
             bridge.saveProfileJson(
                 aliceId,
-                """{"language":"fr","unitSystem":"imperial","hudId":"pacer","warmupMin":4,"warmupKph":4.5,"cooldownMin":3}"""
+                """{"language":"fr","unitSystem":"imperial","hudId":"pacer","centerView":"hr_chart","icon":"bolt","warmupMin":4,"warmupKph":4.5,"cooldownMin":3,"hrZoneConfig":{"age":40,"zoneCount":4,"calculationMethod":"KARVONEN_HRR"}}"""
             )
         )!!
         assertTrue(saved.bool("ok"))
         assertEquals("fr", saved.obj("state")?.str("activeLanguage"))
+        assertEquals("hr_chart", saved.obj("profile")?.str("centerView"))
+        assertEquals("bolt", saved.obj("profile")?.str("icon"))
+        assertEquals(4, saved.obj("profile")?.obj("hr")?.obj("zoneConfig")?.int("zoneCount"))
         assertEquals(240_000L, box.lastWarmupMs)
         assertEquals(4.5, box.lastWarmupKph, 1e-6)
         assertEquals(180_000L, box.lastCooldownMs)
@@ -186,7 +114,57 @@ class AppBridgeTest {
         assertEquals("", hr.activeAddress())
         assertEquals(1, del.obj("state")?.arr("profiles")?.size)
 
-        assertNotNull(bridge.about())
         assertEquals("/tmp/flight.jsonl", bridge.dumpFlightBox())
+    }
+
+    @Test
+    fun recordSessionSanitizesAndRespectsGuardsAndWorkoutProtectsProfileDeletion() {
+        val (bridge, box, _) = newFixture()
+        val aliceId = JsonCodec.parseObject(bridge.createProfile("Alice", ""))!!.obj("profile")!!.str("id")
+
+        // No active profile -> rejected
+        assertFalse(JsonCodec.parseObject(bridge.recordSession(600, 1500.0, "free", ""))!!.bool("ok"))
+
+        // Guest -> ignored
+        bridge.selectProfile(AppConfigDefaults.GUEST_ID)
+        assertFalse(JsonCodec.parseObject(bridge.recordSession(600, 1500.0, "free", ""))!!.bool("ok"))
+
+        // Active saved profile: < 10s ignored; valid session persisted with sanitized HR snapshot
+        bridge.selectProfile(aliceId)
+        assertFalse(JsonCodec.parseObject(bridge.recordSession(9, 100.0, "free", ""))!!.bool("ok"))
+
+        val rec = JsonCodec.parseObject(
+            bridge.recordSession(
+                1200,
+                Double.NaN,
+                null,
+                """{"method":"KARVONEN_HRR","boundsBpm":[110,130,150,170,999],"zoneSecs":[-5,120,600,480,0,99]}"""
+            )
+        )!!
+        assertTrue(rec.bool("ok"))
+        val hist = rec.obj("profile")!!.arr("history")!!
+        assertEquals(1, hist.size)
+        @Suppress("UNCHECKED_CAST")
+        val first = hist[0] as Map<String, Any?>
+        assertEquals(1200, first.int("durationSec"))
+        assertEquals(0, first.int("distanceM"))
+        assertEquals("free", first.str("mode"))
+        assertEquals("KARVONEN_HRR", first.str("hrMethod"))
+        assertEquals(listOf(110L, 130L, 150L, 170L), first.arr("hrBoundsBpm"))
+        assertEquals(listOf(0L, 120L, 600L, 480L, 0L), first.arr("hrZoneSecs"))
+
+        // Active workout blocks deleting active profile and blocks wiping profiles via resetGlobal(false)
+        bridge.startWorkout()
+        assertTrue(box.currentState().hasActiveSession)
+        val blockedDel = JsonCodec.parseObject(bridge.deleteProfile(aliceId))!!
+        assertFalse(blockedDel.bool("ok"))
+        assertEquals("workout_active", blockedDel.str("error"))
+
+        val afterBlockedReset = JsonCodec.parseObject(bridge.resetGlobal(false))!!
+        assertEquals(1, afterBlockedReset.arr("profiles")?.size)
+
+        // Null params from JS never throw NullPointerException
+        assertFalse(JsonCodec.parseObject(bridge.createProfile(null, null))!!.bool("ok"))
+        assertFalse(JsonCodec.parseObject(bridge.saveProfileJson(null, null))!!.bool("ok"))
     }
 }

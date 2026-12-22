@@ -160,6 +160,7 @@
           return;
         }
         fn(coarse);
+        if (!active) return;
         gap = Math.max(REPEAT_MIN_MS, gap * REPEAT_DECAY);
         repeatTimer = setTimeout(again, gap);
       }
@@ -193,6 +194,7 @@
 
   var fitInstalled = false;
   var lastScalePct = 100;
+  var lastFitKey = '';
 
   function fitScreen(uiScalePct) {
     if (uiScalePct != null) {
@@ -201,6 +203,9 @@
     }
     var vw = global.innerWidth || 1280;
     var vh = global.innerHeight || 800;
+    var fitKey = vw + 'x' + vh + '@' + lastScalePct;
+    if (fitInstalled && fitKey === lastFitKey) return;
+    lastFitKey = fitKey;
     // Adapt scale to any ProForm screen resolution (800x480, 1024x600, 1280x720,
     // 1280x800, 1920x1080, etc.) while filling 100% of the viewport with zero black bars.
     var s = Math.min(vw / 1180, vh / 800) * (lastScalePct / 100);
@@ -333,6 +338,7 @@
   }
 
   var api = {
+    nowMs: nowMs,
     tap: tap,
     tapInstant: tapInstant,
     stepper: stepper,
@@ -344,6 +350,4 @@
   };
 
   global.STRIDE_TOUCH = api;
-  // Compatibility alias expected by `stride-lab.js`
-  global.STRIDE = api;
 })(window);

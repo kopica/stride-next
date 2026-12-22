@@ -31,15 +31,6 @@
     return currentLang;
   }
 
-  function availableLanguages() {
-    var d = dicts();
-    var out = [];
-    for (var k in d) {
-      if (d.hasOwnProperty(k)) out.push(k);
-    }
-    return out;
-  }
-
   function t(key, vars) {
     var d = dicts();
     var table = d[currentLang] || d.fr || {};
@@ -77,16 +68,17 @@
     return hh + ':' + mm;
   }
 
+  var ESC_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' };
+
   function esc(s) {
-    return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return ESC_MAP[c];
     });
   }
 
   global.STRIDE_I18N = {
     lang: lang,
     setLang: setLang,
-    availableLanguages: availableLanguages,
     t: t,
     greeting: greeting,
     formatClock: formatClock,

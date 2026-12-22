@@ -36,7 +36,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class HeartRate(
     context: Context,
-    var onBpmChanged: ((Int) -> Unit)? = null,
+    var onBpmChanged: ((String, Int) -> Unit)? = null,
 ) : HeartRateController {
 
     companion object {
@@ -53,12 +53,26 @@ class HeartRate(
         const val DISCOVERY_TRIES = 5
         const val SUBSCRIBE_TRIES = 2
         const val SEEK_MS = 3_000L
+        const val HANDSHAKE_TIMEOUT_MS = 15_000L
         const val BACKGROUND_GIVE_UP_MS = 5 * 60_000L
         const val STALE_MS = 10_000L
         private val BACKOFF_MS = longArrayOf(1_000L, 2_000L, 4_000L, 8_000L, 15_000L, 30_000L)
+
+        internal fun parseBpm(data: ByteArray?): Int? {
+            if (data == null || data.isEmpty()) return null
+            val wide = (data[0].toInt() and 0x01) != 0
+            val bpm = if (wide) {
+                if (data.size < 3) return null
+                (data[1].toInt() and 0xFF) or ((data[2].toInt() and 0xFF) shl 8)
+            } else {
+                if (data.size < 2) return null
+                data[1].toInt() and 0xFF
+            }
+            return if (bpm in 1..250) bpm else null
+        }
     }
 
-    data class Found(val address: String, val name: String, val rssi: Int, val advertisesHr: Boolean = false)
+    private data class Found(val address: String, val name: String, val rssi: Int, val advertisesHr: Boolean = false)
 
     private val appContext: Context = context.applicationContext
     private val bleLock = Any()
@@ -80,6 +94,7 @@ class HeartRate(
     private var scanTimeoutRunnable: Runnable? = null
     private var seekTimeoutRunnable: Runnable? = null
     private var bgGiveUpRunnable: Runnable? = null
+    private var handshakeTimeoutRunnable: Runnable? = null
     private var retryRunnable: Runnable? = null
     private var discoverRunnable: Runnable? = null
 
@@ -128,6 +143,7 @@ class HeartRate(
             } catch (e: Exception) {
                 Log.w(TAG, "hr: startScan failed (${e.message})")
                 scanning = false
+                resumeSeekIfNeededLocked()
                 return
             }
             cancelRunnable(scanTimeoutRunnable)
@@ -140,19 +156,27 @@ class HeartRate(
     @SuppressLint("MissingPermission")
     override fun stopScan() {
         synchronized(bleLock) {
-            stopScanLocked()
+            stopScanLocked(resumeSeek = true)
         }
     }
 
     @SuppressLint("MissingPermission")
-    private fun stopScanLocked() {
+    private fun stopScanLocked(resumeSeek: Boolean = false) {
         cancelRunnable(scanTimeoutRunnable)
         scanTimeoutRunnable = null
-        if (!scanning) return
-        scanning = false
-        try {
-            adapter?.bluetoothLeScanner?.stopScan(scanCallback)
-        } catch (_: Exception) {}
+        if (scanning) {
+            scanning = false
+            try {
+                adapter?.bluetoothLeScanner?.stopScan(scanCallback)
+            } catch (_: Exception) {}
+        }
+        if (resumeSeek) resumeSeekIfNeededLocked()
+    }
+
+    private fun resumeSeekIfNeededLocked() {
+        if (wanted.isNotBlank() && gatt == null && !seeking && retryRunnable == null) {
+            seekLocked()
+        }
     }
 
     private val scanCallback = object : ScanCallback() {
@@ -166,8 +190,10 @@ class HeartRate(
                 null
             }?.trim()
             if (rawName.isNullOrEmpty() && !hasHrUuid) return
-            val label = if (!rawName.isNullOrEmpty()) rawName else "Heart rate strap"
             val prev = seen[dev.address]
+            val label = rawName?.takeIf { it.isNotEmpty() }
+                ?: prev?.name?.takeIf { it.isNotEmpty() }
+                ?: "Heart rate strap"
             val mergedHr = hasHrUuid || (prev?.advertisesHr == true)
             seen[dev.address] = Found(dev.address, label, result.rssi, mergedHr)
         }
@@ -178,16 +204,15 @@ class HeartRate(
                 cancelRunnable(scanTimeoutRunnable)
                 scanTimeoutRunnable = null
                 scanning = false
+                resumeSeekIfNeededLocked()
             }
         }
     }
 
-    fun found(): List<Found> = seen.values
+    override fun discoveredDevices(): List<HeartRateDevice> = seen.values
         .sortedWith(compareByDescending<Found> { it.advertisesHr }.thenByDescending { it.rssi })
         .take(25)
-
-    override fun discoveredDevices(): List<HeartRateDevice> =
-        found().map { HeartRateDevice(it.address, it.name, it.rssi) }
+        .map { HeartRateDevice(it.address, it.name, it.rssi) }
 
     @SuppressLint("MissingPermission")
     private fun findBonded(address: String): BluetoothDevice? = try {
@@ -216,7 +241,7 @@ class HeartRate(
     @SuppressLint("MissingPermission")
     override fun connect(address: String) {
         if (address.isBlank()) return
-        var notifyZero = false
+        val notifyZero: Boolean
         synchronized(bleLock) {
             if (address.equals(wanted, ignoreCase = true) && (connected || seeking || gatt != null)) {
                 return
@@ -227,13 +252,13 @@ class HeartRate(
             retryCount = 0
             seekLocked()
         }
-        if (notifyZero) onBpmChanged?.invoke(0)
+        if (notifyZero) onBpmChanged?.invoke("", 0)
     }
 
     @SuppressLint("MissingPermission")
     private fun seekLocked() {
         val address = wanted
-        if (address.isBlank() || seeking || gatt != null) return
+        if (address.isBlank() || seeking || scanning || gatt != null) return
         val a = adapter ?: return
         if (!a.isEnabled) return
 
@@ -330,7 +355,28 @@ class HeartRate(
             scheduleRetryLocked(fallbackAutoConnect = false)
             return
         }
-        if (autoConnect) giveBackgroundUpEventuallyLocked(newGatt)
+        if (autoConnect) {
+            giveBackgroundUpEventuallyLocked(newGatt)
+        } else {
+            armHandshakeWatchdogLocked(newGatt)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun armHandshakeWatchdogLocked(g: BluetoothGatt) {
+        cancelRunnable(handshakeTimeoutRunnable)
+        val r = Runnable {
+            val notifyZero: Boolean
+            synchronized(bleLock) {
+                if (g !== gatt || wanted.isBlank() || connected) return@Runnable
+                Log.w(TAG, "hr: handshake timed out for ${g.device?.address}, reconnecting")
+                notifyZero = lastBpm > 0
+                failAndReconnectLocked(g)
+            }
+            if (notifyZero) onBpmChanged?.invoke("", 0)
+        }
+        handshakeTimeoutRunnable = r
+        handler.postDelayed(r, HANDSHAKE_TIMEOUT_MS)
     }
 
     @SuppressLint("MissingPermission")
@@ -352,27 +398,30 @@ class HeartRate(
     private fun closeGattLocked() {
         cancelRunnable(bgGiveUpRunnable)
         bgGiveUpRunnable = null
+        cancelRunnable(handshakeTimeoutRunnable)
+        handshakeTimeoutRunnable = null
         cancelRunnable(discoverRunnable)
         discoverRunnable = null
         val old = gatt
         gatt = null
         if (old != null) {
+            try { old.disconnect() } catch (_: Exception) {}
             try { old.close() } catch (_: Exception) {}
         }
     }
 
     private fun scheduleRetryLocked(fallbackAutoConnect: Boolean) {
-        if (wanted.isBlank() || adapter?.isEnabled != true) return
+        val bt = adapter ?: return
+        if (wanted.isBlank() || !bt.isEnabled) return
         cancelRunnable(retryRunnable)
         val delay = BACKOFF_MS[retryCount.coerceIn(0, BACKOFF_MS.lastIndex)]
         retryCount = (retryCount + 1).coerceAtMost(BACKOFF_MS.lastIndex)
         val r = Runnable {
             synchronized(bleLock) {
                 retryRunnable = null
-                val a = adapter ?: return@Runnable
-                if (wanted.isBlank() || gatt != null || !a.isEnabled) return@Runnable
+                if (wanted.isBlank() || gatt != null || !bt.isEnabled) return@Runnable
                 if (fallbackAutoConnect) {
-                    openLocked(safeRemoteDevice(a, wanted), autoConnect = true)
+                    openLocked(safeRemoteDevice(bt, wanted), autoConnect = true)
                 } else {
                     seekLocked()
                 }
@@ -387,7 +436,7 @@ class HeartRate(
         synchronized(bleLock) {
             disconnectLocked()
         }
-        onBpmChanged?.invoke(0)
+        onBpmChanged?.invoke("", 0)
     }
 
     @SuppressLint("MissingPermission")
@@ -397,10 +446,11 @@ class HeartRate(
         subscribeRetries = 0
         cancelRunnable(retryRunnable)
         retryRunnable = null
-        stopScanLocked()
+        stopScanLocked(resumeSeek = false)
         stopSeekLocked()
         closeGattLocked()
         connected = false
+        lastAt = 0L
         lastBpm = 0
         battery = -1
     }
@@ -410,6 +460,7 @@ class HeartRate(
         cancelRunnable(discoverRunnable)
         val delay = if (attempt == 1) DISCOVERY_DELAY_MS else DISCOVERY_RETRY_MS
         val r = Runnable {
+            var notifyZero = false
             synchronized(bleLock) {
                 if (g !== gatt) return@Runnable
                 val ok = try { g.discoverServices() } catch (_: Exception) { false }
@@ -418,10 +469,12 @@ class HeartRate(
                         discoverLocked(g, attempt + 1)
                     } else {
                         Log.w(TAG, "hr: discoverServices refused $attempt times, reconnecting")
+                        notifyZero = true
                         failAndReconnectLocked(g)
                     }
                 }
             }
+            if (notifyZero) onBpmChanged?.invoke("", 0)
         }
         discoverRunnable = r
         handler.postDelayed(r, delay)
@@ -431,6 +484,7 @@ class HeartRate(
     private fun failAndReconnectLocked(g: BluetoothGatt) {
         if (g !== gatt) return
         connected = false
+        lastAt = 0L
         lastBpm = 0
         battery = -1
         closeGattLocked()
@@ -444,39 +498,30 @@ class HeartRate(
     private val callback = object : BluetoothGattCallback() {
         @SuppressLint("MissingPermission")
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
-            var notifyZero = false
             synchronized(bleLock) {
-                // Handle rare race where Binder STATE_CONNECTED arrives before connectGatt() returns
-                if (gatt == null &&
-                    newState == BluetoothProfile.STATE_CONNECTED &&
-                    status == BluetoothGatt.GATT_SUCCESS &&
-                    wanted.equals(g.device?.address, ignoreCase = true)
-                ) {
-                    gatt = g
-                }
                 if (g !== gatt) {
-                    if (newState != BluetoothProfile.STATE_CONNECTED) {
-                        try { g.close() } catch (_: Exception) {}
-                    }
+                    try { g.disconnect() } catch (_: Exception) {}
+                    try { g.close() } catch (_: Exception) {}
                     return
                 }
                 val linkUp = newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS
                 Log.i(TAG, "hr: ${if (linkUp) "link up" else "disconnected"} ${g.device?.address} (state=$newState, status=$status)")
                 if (linkUp) {
                     subscribeRetries = 0
+                    armHandshakeWatchdogLocked(g)
                     discoverLocked(g, attempt = 1)
                     return
                 }
                 connected = false
+                lastAt = 0L
                 lastBpm = 0
                 battery = -1
-                notifyZero = true
                 closeGattLocked()
                 if (wanted.isNotBlank()) {
                     scheduleRetryLocked(fallbackAutoConnect = false)
                 }
             }
-            if (notifyZero) onBpmChanged?.invoke(0)
+            onBpmChanged?.invoke("", 0)
         }
 
         @SuppressLint("MissingPermission")
@@ -519,7 +564,7 @@ class HeartRate(
                     notifyZero = retrySubscribeOrReconnectLocked(g)
                 }
             }
-            if (notifyZero) onBpmChanged?.invoke(0)
+            if (notifyZero) onBpmChanged?.invoke("", 0)
         }
 
         @SuppressLint("MissingPermission")
@@ -543,14 +588,12 @@ class HeartRate(
                     notifyZero = retrySubscribeOrReconnectLocked(g)
                     return@synchronized
                 }
-                connected = true
-                retryCount = 0
-                subscribeRetries = 0
+                markConnectedLocked()
                 Log.i(TAG, "hr: connected & subscribed 0x2A37 on ${g.device?.address}")
                 val ch = g.getService(BATTERY_SERVICE)?.getCharacteristic(BATTERY_LEVEL) ?: return
                 try { g.readCharacteristic(ch) } catch (_: Exception) {}
             }
-            if (notifyZero) onBpmChanged?.invoke(0)
+            if (notifyZero) onBpmChanged?.invoke("", 0)
         }
 
         @Deprecated("Deprecated in Java")
@@ -580,6 +623,16 @@ class HeartRate(
         }
     }
 
+    private fun markConnectedLocked() {
+        connected = true
+        retryCount = 0
+        subscribeRetries = 0
+        cancelRunnable(bgGiveUpRunnable)
+        bgGiveUpRunnable = null
+        cancelRunnable(handshakeTimeoutRunnable)
+        handshakeTimeoutRunnable = null
+    }
+
     private fun handleBatteryRead(
         g: BluetoothGatt,
         ch: BluetoothGattCharacteristic,
@@ -596,31 +649,17 @@ class HeartRate(
 
     private fun handleMeasurement(g: BluetoothGatt, data: ByteArray?) {
         val bpm = parseBpm(data) ?: return
-        val emit: Boolean
+        val sourceAddr: String
         synchronized(bleLock) {
             if (g !== gatt) return
             if (!connected) {
-                connected = true
-                retryCount = 0
+                markConnectedLocked()
             }
             if (lastBpm == 0) Log.i(TAG, "hr: reading $bpm bpm")
-            lastBpm = bpm
             lastAt = SystemClock.elapsedRealtime()
-            emit = true
+            lastBpm = bpm
+            sourceAddr = g.device?.address.orEmpty()
         }
-        if (emit) onBpmChanged?.invoke(bpm)
-    }
-
-    internal fun parseBpm(data: ByteArray?): Int? {
-        if (data == null || data.isEmpty()) return null
-        val wide = (data[0].toInt() and 0x01) != 0
-        val bpm = if (wide) {
-            if (data.size < 3) return null
-            (data[1].toInt() and 0xFF) or ((data[2].toInt() and 0xFF) shl 8)
-        } else {
-            if (data.size < 2) return null
-            data[1].toInt() and 0xFF
-        }
-        return if (bpm in 1..250) bpm else null
+        onBpmChanged?.invoke(sourceAddr, bpm)
     }
 }

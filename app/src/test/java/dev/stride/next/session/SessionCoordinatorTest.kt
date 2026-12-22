@@ -1,10 +1,11 @@
 package dev.stride.next.session
 
+import dev.stride.next.FakeHeartRateController
+import dev.stride.next.FakeTreadmillBox
+import dev.stride.next.InMemoryConfigStore
 import dev.stride.next.core.HrSourceMode
 import dev.stride.next.core.TreadmillBox
-import dev.stride.next.core.UsbLinkState
 import dev.stride.next.data.AppConfigDefaults
-import dev.stride.next.data.ConfigStore
 import dev.stride.next.data.HrPrefs
 import dev.stride.next.data.JsonCodec
 import dev.stride.next.data.JsonCodec.bool
@@ -12,9 +13,6 @@ import dev.stride.next.data.JsonCodec.int
 import dev.stride.next.data.JsonCodec.str
 import dev.stride.next.data.ProfileRepository
 import dev.stride.next.data.WorkoutPrefs
-import dev.stride.next.engine.EngineSession
-import dev.stride.next.engine.EngineState
-import dev.stride.next.engine.FlightRecorder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -24,95 +22,9 @@ import org.junit.Test
 
 class SessionCoordinatorTest {
 
-    private class FakeStore : ConfigStore {
-        var data: String? = null
-        override fun readDocument(): String? = data
-        override fun writeDocument(json: String) { data = json }
-    }
-
-    private class FakeHeartRateController : HeartRateController {
-        override var available: Boolean = true
-        override var scanning: Boolean = false
-        override var connected: Boolean = false
-        override var battery: Int = -1
-
-        var currentBpm: Int = 0
-        var address: String = ""
-        var devices: List<HeartRateDevice> = emptyList()
-        val events = mutableListOf<String>()
-
-        override fun bpm(): Int = currentBpm
-        override fun activeAddress(): String = address
-        override fun scan() { scanning = true; events += "scan" }
-        override fun stopScan() { scanning = false; events += "stopScan" }
-        override fun discoveredDevices(): List<HeartRateDevice> = devices
-        override fun connect(address: String) {
-            this.address = address
-            this.connected = true
-            events += "connect:$address"
-        }
-        override fun disconnect() {
-            this.address = ""
-            this.connected = false
-            this.currentBpm = 0
-            this.battery = -1
-            events += "disconnect"
-        }
-    }
-
-    private class FakeTreadmillBox : TreadmillBox {
-        override val coreHash: String = "fake-core"
-        override val engineHash: String = "fake-engine"
-
-        var state: EngineState = EngineState(session = EngineSession.WELCOME)
-        var lastWarmupMs: Long = -1L
-        var lastWarmupKph: Double = -1.0
-        var lastCooldownMs: Long = -1L
-        var lastHrMode: HrSourceMode = HrSourceMode.AUTO
-        var lastExternalBpm: Int = -1
-        var endedWithCooldownMs: Long = -1L
-        var startCalls: Int = 0
-
-        override fun currentState(): EngineState = state
-        override fun usbState(): UsbLinkState = UsbLinkState.CONNECTED
-        override fun usbError(): String? = null
-        override fun addListener(listener: TreadmillBox.Listener) {}
-        override fun removeListener(listener: TreadmillBox.Listener) {}
-        override fun startWorkout() {
-            startCalls++
-            state = state.copy(session = EngineSession.ACTIVE)
-        }
-        override fun skipWarmup() {}
-        override fun skipCooldown() {}
-        override fun pauseBelt() { state = state.copy(session = EngineSession.PAUSED) }
-        override fun resumeBelt() { state = state.copy(session = EngineSession.ACTIVE) }
-        override fun endWorkout() { endedWithCooldownMs = lastCooldownMs; state = state.copy(session = EngineSession.SUMMARY) }
-        override fun endWorkout(cooldownMs: Long) { endedWithCooldownMs = cooldownMs; state = state.copy(session = EngineSession.SUMMARY) }
-        override fun home() { state = state.copy(session = EngineSession.WELCOME) }
-        override fun stepSpeed(deltaKph: Double) {}
-        override fun setSpeed(kph: Double) {}
-        override fun setResumeSpeed(kph: Double) {}
-        override fun stepIncline(deltaPct: Double) {}
-        override fun cycleFan() {}
-        override fun setFan(level: Int) {}
-        override fun ackSafetyKey() {}
-        override fun wakeState(): String = "awake"
-        override fun wakeBoard() {}
-        override fun configureWorkout(warmupMs: Long, warmupKph: Double, cooldownMs: Long) {
-            lastWarmupMs = warmupMs
-            lastWarmupKph = warmupKph
-            lastCooldownMs = cooldownMs
-        }
-        override fun setHeartRateMode(mode: HrSourceMode) { lastHrMode = mode }
-        override fun reportExternalHeartRate(bpm: Int) { lastExternalBpm = bpm }
-        override fun dumpFlightBox(reason: String): String? = null
-        override fun recordMarker(tag: String, text: String) {}
-        override fun flightSnapshot(): List<FlightRecorder.Event> = emptyList()
-    }
-
     @Test
     fun switchingProfilesAppliesExclusiveWorkoutAndBleStrap() {
-        val repo = ProfileRepository(FakeStore())
+        val repo = ProfileRepository(InMemoryConfigStore())
         val box = FakeTreadmillBox()
         val hr = FakeHeartRateController()
         val coord = SessionCoordinator(box, repo, hr)
@@ -190,7 +102,7 @@ class SessionCoordinatorTest {
 
     @Test
     fun activeWorkoutBlocksProfileSwitchAndUsesPersonalCooldown() {
-        val repo = ProfileRepository(FakeStore())
+        val repo = ProfileRepository(InMemoryConfigStore())
         val box = FakeTreadmillBox()
         val hr = FakeHeartRateController()
         val coord = SessionCoordinator(box, repo, hr)
@@ -227,7 +139,7 @@ class SessionCoordinatorTest {
 
     @Test
     fun pairAndForgetStrapForActiveProfileAndRemovalCleanup() {
-        val repo = ProfileRepository(FakeStore())
+        val repo = ProfileRepository(InMemoryConfigStore())
         val box = FakeTreadmillBox()
         val hr = FakeHeartRateController()
         val coord = SessionCoordinator(box, repo, hr)
@@ -258,7 +170,7 @@ class SessionCoordinatorTest {
 
     @Test
     fun guestProfileResetsWhenReturningHome() {
-        val repo = ProfileRepository(FakeStore())
+        val repo = ProfileRepository(InMemoryConfigStore())
         val box = FakeTreadmillBox()
         val hr = FakeHeartRateController()
         val coord = SessionCoordinator(box, repo, hr)
@@ -275,7 +187,7 @@ class SessionCoordinatorTest {
 
     @Test
     fun reconnectHrForProfileNoOpsWhenConnectedAndRejectsInactiveProfile() {
-        val repo = ProfileRepository(FakeStore())
+        val repo = ProfileRepository(InMemoryConfigStore())
         val box = FakeTreadmillBox()
         val hr = FakeHeartRateController()
         val coord = SessionCoordinator(box, repo, hr)
@@ -308,6 +220,54 @@ class SessionCoordinatorTest {
         hr.connected = false
         assertTrue(coord.reconnectHrForProfile(alice.id))
         assertEquals("connect:AA:AA:AA:AA:AA:01", hr.events.last())
+        assertEquals(0, box.lastExternalBpm)
+    }
+
+    @Test
+    fun clearActiveProfileResetsWorkoutConfigAndSourceAddressBlocksCrossProfileBpmLeak() {
+        val repo = ProfileRepository(InMemoryConfigStore())
+        val box = FakeTreadmillBox()
+        val hr = FakeHeartRateController()
+        val coord = SessionCoordinator(box, repo, hr)
+
+        val alice = repo.addProfile("Alice")!!
+        val bob = repo.addProfile("Bob")!!
+        repo.updateProfile(alice.id) {
+            it.copy(
+                workout = WorkoutPrefs(warmupMin = 5, warmupKph = 6.0, cooldownMin = 5),
+                hr = HrPrefs(source = "strap", address = "AA:AA:AA:AA:AA:01", name = "Alice Strap"),
+            )
+        }
+        repo.updateProfile(bob.id) {
+            it.copy(hr = HrPrefs(source = "strap", address = "BB:BB:BB:BB:BB:02", name = "Bob Strap"))
+        }
+
+        // Select Alice -> 6.0 km/h warm-up pushed to box
+        coord.selectProfile(alice.id)
+        assertEquals(6.0, box.lastWarmupKph, 1e-6)
+        assertEquals(300_000L, box.lastWarmupMs)
+
+        // Return to Home -> warm-up/cool-down reset back to safe TreadmillBox defaults (3.0 km/h)
+        assertTrue(coord.clearActiveProfile())
+        assertEquals(TreadmillBox.DEFAULT_WARMUP_KPH, box.lastWarmupKph, 1e-6)
+        assertEquals(TreadmillBox.DEFAULT_WARMUP_MS, box.lastWarmupMs)
+        assertEquals(TreadmillBox.DEFAULT_COOLDOWN_MS, box.lastCooldownMs)
+
+        // Switch to Bob: a delayed callback carrying Alice's MAC must be rejected (zeroed)
+        coord.selectProfile(bob.id)
+        coord.onExternalBpm("AA:AA:AA:AA:AA:01", 155)
+        assertEquals(0, box.lastExternalBpm)
+
+        // Callback carrying Bob's own MAC is accepted
+        coord.onExternalBpm("BB:BB:BB:BB:BB:02", 132)
+        assertEquals(132, box.lastExternalBpm)
+
+        // Same-MAC profile switch must clear stale BPM rather than immediately re-emitting it
+        repo.updateProfile(alice.id) {
+            it.copy(hr = HrPrefs(source = "strap", address = "BB:BB:BB:BB:BB:02", name = "Shared Strap"))
+        }
+        hr.currentBpm = 132
+        coord.selectProfile(alice.id)
         assertEquals(0, box.lastExternalBpm)
     }
 }

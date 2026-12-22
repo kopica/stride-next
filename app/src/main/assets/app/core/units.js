@@ -89,11 +89,6 @@
     return { value: (m / 1000).toFixed(2), unit: 'km' };
   }
 
-  function distanceLabel(metres, profile) {
-    var d = distance(metres, profile);
-    return d.value + ' ' + d.unit;
-  }
-
   /** Fine & coarse speed delta in SI `km/h` matching 0.1 / 0.5 in the person's unit. */
   function speedStepsKph(profile) {
     if (isImperial(profile)) {
@@ -159,11 +154,6 @@
     return String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, sep);
   }
 
-  function unitBadge(profile) {
-    if (isImperial(profile)) return isPace(profile) ? 'mph · min/mi' : 'mph · mi';
-    return isPace(profile) ? 'km/h · min/km' : 'km/h · km';
-  }
-
   global.STRIDE_UNITS = {
     KM_PER_MI: KM_PER_MI,
     isImperial: isImperial,
@@ -177,12 +167,10 @@
     paceUnit: paceUnit,
     displaySpeed: displaySpeed,
     distance: distance,
-    distanceLabel: distanceLabel,
     speedStepsKph: speedStepsKph,
     warmupSpeedPresets: warmupSpeedPresets,
     quickSpeedPresets: quickSpeedPresets,
     mmss: mmss,
-    formatInt: formatInt,
-    unitBadge: unitBadge
+    formatInt: formatInt
   };
 })(window);

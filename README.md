@@ -34,7 +34,7 @@ STRIDE Next is a clean derivative of [STRIDE (`keranm/strideApp`)](https://githu
 | **Zone A (Frozen Box)** | `engine/`, `core-android/`, `core.lock` | **Read-only** (SHA-256 verified on every build via `verifyCoreLock`) | Pure JVM protocol + Android `TreadmillBox` driver |
 | **Zone B (UI Shell)** | `app/` | **Freely modifiable** | Talks exclusively to `TreadmillBox` ([docs/BOX_CONTRACT.md](docs/BOX_CONTRACT.md)) |
 
-See [AGENTS.md](AGENTS.md) for contributor & AI-agent guardrails and [docs/BOX_CONTRACT.md](docs/BOX_CONTRACT.md) for the complete single-page UI API contract (including `TreadmillBox.createSimulated()` for developing UIs on an Android emulator without a treadmill).
+See [AGENTS.md](AGENTS.md) for contributor & AI-agent guardrails and [docs/BOX_CONTRACT.md](docs/BOX_CONTRACT.md) for the complete single-page UI API contract (open `app/src/main/assets/app/index.html` in a desktop browser to prototype UIs with the built-in simulator without a treadmill).
 
 ---
 
@@ -53,7 +53,7 @@ See [AGENTS.md](AGENTS.md) for contributor & AI-agent guardrails and [docs/BOX_C
 
 ### Automated JVM & Android Unit Tests
 - **`:engine:test`** — 45 unit tests including `FakeFitProBoard` (with 64-byte `0xFF`-padded HID replies), `VirtualClock`, 10,000-step `SafetyInvariantFuzzerTest`, 4-thread concurrency tests, `TraceReplayTest`, and regression tests for real hardware quirks.
-- **`:core-android:testDebugUnitTest`** — `TreadmillBox` and `SimulatedTreadmillBox` contract & safety-cap tests.
+- **`:core-android:testDebugUnitTest`** — `TreadmillBox` contract & lifecycle tests.
 - **`:verifyCoreLock`** — Cryptographic SHA-256 verification of Zone A against `core.lock`.
 
 ### Hardware-in-the-Loop Validation

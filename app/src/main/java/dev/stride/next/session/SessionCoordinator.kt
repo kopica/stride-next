@@ -68,10 +68,7 @@ class SessionCoordinator(
     fun clearActiveProfile(resetGuest: Boolean = true, force: Boolean = false): Boolean = synchronized(lock) {
         if (!force && box.currentState().hasActiveSession) return false
         val wasGuest = activeProfileId == AppConfigDefaults.GUEST_ID
-        activeProfileId = null
-        hr.disconnect()
-        box.reportExternalHeartRate(0)
-        box.setHeartRateMode(HrSourceMode.AUTO)
+        resetHardwareToHomeLocked()
         if (wasGuest && resetGuest) {
             repo.resetGuest()
         }
@@ -87,14 +84,23 @@ class SessionCoordinator(
         val profile = repo.profileById(id)
         if (profile == null) {
             // Profile was removed or Guest disabled
-            activeProfileId = null
-            hr.disconnect()
-            box.reportExternalHeartRate(0)
-            box.setHeartRateMode(HrSourceMode.AUTO)
+            resetHardwareToHomeLocked()
             return null
         }
         applyProfileToHardwareLocked(profile, clearBpmOnSwitch = false)
         profile
+    }
+
+    private fun resetHardwareToHomeLocked() {
+        activeProfileId = null
+        hr.disconnect()
+        box.reportExternalHeartRate(0)
+        box.setHeartRateMode(HrSourceMode.AUTO)
+        box.configureWorkout(
+            warmupMs = TreadmillBox.DEFAULT_WARMUP_MS,
+            warmupKph = TreadmillBox.DEFAULT_WARMUP_KPH,
+            cooldownMs = TreadmillBox.DEFAULT_COOLDOWN_MS,
+        )
     }
 
     /** Must be called after removing a profile so deleted users cannot stay active. */
@@ -152,7 +158,13 @@ class SessionCoordinator(
      * [TreadmillBox] ONLY when the currently active profile actually expects BLE HR.
      * Prevents ghost readings after disconnect or while on Home / `grips`-only profiles.
      */
-    fun onExternalBpm(bpm: Int) = synchronized(lock) {
+    fun onExternalBpm(bpm: Int) = onExternalBpm(hr.activeAddress(), bpm)
+
+    fun onExternalBpm(sourceAddress: String, bpm: Int) = synchronized(lock) {
+        if (bpm <= 0) {
+            box.reportExternalHeartRate(0)
+            return
+        }
         val profile = activeProfile()
         if (profile == null ||
             profile.hr.source == AppConfigDefaults.HR_GRIPS ||
@@ -162,8 +174,9 @@ class SessionCoordinator(
             return
         }
         // Only accept readings from the active person's own strap
-        val activeAddr = hr.activeAddress()
-        if (!activeAddr.equals(profile.hr.address, ignoreCase = true)) {
+        if (!sourceAddress.equals(profile.hr.address, ignoreCase = true) ||
+            !hr.activeAddress().equals(profile.hr.address, ignoreCase = true)
+        ) {
             box.reportExternalHeartRate(0)
             return
         }
@@ -258,7 +271,7 @@ class SessionCoordinator(
             }
             if (!hr.connected) {
                 hr.connect(profile.hr.address)
-            } else {
+            } else if (!clearBpmOnSwitch) {
                 box.reportExternalHeartRate(hr.bpm())
             }
         }

@@ -26,10 +26,10 @@ seals the FitPro motor control engine behind a cryptographic build lock
   `SafetyFrameFirewall`, `FlightRecorder`, `KeyObject(7)` physical STOP
   detection, Read-Then-Write ramps, immediate (0 ms) screen STOP, capped
   warmup/post-DMK speed (6.0 km/h), and JVM hardware-simulator / fuzzer tests.
-- Extracted `:core-android` (`TreadmillBox` and `SimulatedTreadmillBox`) for
+- Extracted `:core-android` (`TreadmillBox`) for
   USB HID lifecycle, crash black-box persistence, and conflated UI isolation.
-- Added a bilingual (EN/FR) guided physical test bench (`PhysicalLab` +
-  `tools/lab/`) for hardware-in-the-loop verification against real FitPro boards.
+- Added a bilingual (EN/FR) guided physical test bench (`app/src/debug`
+  `PhysicalLab` + `tools/lab/`) for hardware-in-the-loop verification against real FitPro boards.
 
 
 ================================================================================

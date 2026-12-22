@@ -26,6 +26,7 @@
       return false;
     }
     var id = String(def.id).toLowerCase();
+    def.id = id;
     if (!byId[id]) {
       order.push(id);
     }
@@ -42,15 +43,54 @@
   }
 
   function get(id) {
-    if (id && byId[id]) return byId[id];
+    var key = id ? String(id).toLowerCase() : '';
+    if (key && byId[key]) return byId[key];
     if (byId.track) return byId.track;
     return order.length ? byId[order[0]] : null;
+  }
+
+  function resolveId(id) {
+    var def = get(id);
+    return def ? def.id : '';
+  }
+
+  function indexOf(id) {
+    if (!order.length) return -1;
+    var key = resolveId(id);
+    for (var i = 0; i < order.length; i++) {
+      if (order[i] === key) return i;
+    }
+    return 0;
+  }
+
+  function displayName(defOrId, i18n) {
+    var def = (defOrId && typeof defOrId === 'object') ? defOrId : get(defOrId);
+    if (!def) return String(defOrId || '');
+    var key = def.nameKey || def.id;
+    return (i18n && typeof i18n.t === 'function') ? i18n.t(key) : key;
+  }
+
+  function previewHtml(def, ctx) {
+    var fallback = '<div class="hud-prev"></div>';
+    if (!def) return fallback;
+    if (typeof def.previewHtml === 'function') {
+      try {
+        var html = def.previewHtml(ctx);
+        return (typeof html === 'string' && html) ? html : fallback;
+      } catch (e) {
+        return fallback;
+      }
+    }
+    return (typeof def.previewHtml === 'string' && def.previewHtml) ? def.previewHtml : fallback;
   }
 
   function unmountActive() {
     if (!mountedId) return;
     var prev = byId[mountedId];
     mountedId = null;
+    if (global.STRIDE_TOUCH && global.STRIDE_TOUCH.stopAllSteppers) {
+      global.STRIDE_TOUCH.stopAllSteppers();
+    }
     if (prev && typeof prev.unmount === 'function') {
       try { prev.unmount(); } catch (e) {}
     }
@@ -63,11 +103,12 @@
   function mountActive(hudId, container, actions, ctx) {
     var def = get(hudId);
     if (!def || !container) return null;
-    if (mountedId === def.id && mountedContainer === container) {
+    var key = String(def.id).toLowerCase();
+    if (mountedId === key && mountedContainer === container) {
       return def;
     }
     unmountActive();
-    mountedId = def.id;
+    mountedId = key;
     mountedContainer = container;
     container.innerHTML = '';
     try {
@@ -89,17 +130,16 @@
     }
   }
 
-  function activeId() {
-    return mountedId;
-  }
-
   global.STRIDE_HUDS = {
     register: register,
     list: list,
     get: get,
+    resolveId: resolveId,
+    indexOf: indexOf,
+    displayName: displayName,
+    previewHtml: previewHtml,
     mountActive: mountActive,
     renderActive: renderActive,
-    unmountActive: unmountActive,
-    activeId: activeId
+    unmountActive: unmountActive
   };
 })(window);

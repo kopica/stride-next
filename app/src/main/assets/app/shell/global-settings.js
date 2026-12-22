@@ -15,12 +15,6 @@
   function t(k, vars) { return global.STRIDE_I18N.t(k, vars); }
   function esc(s) { return global.STRIDE_I18N.esc(s); }
 
-  function initials(name) {
-    var parts = String(name || '?').trim().split(/\s+/);
-    if (parts.length >= 2) return (parts[0].charAt(0) + parts[1].charAt(0)).toUpperCase();
-    return String(name || '?').trim().slice(0, 2).toUpperCase();
-  }
-
   function ensureDom() {
     if (host) return;
     host = document.createElement('div');
@@ -36,34 +30,17 @@
         '<div class="sx-main" id="gsMain"></div>' +
       '</div>';
     document.body.appendChild(host);
-    STRIDE_TOUCH.tap(document.getElementById('gsClose'), close);
+    STRIDE_TOUCH.tap(document.getElementById('gsClose'), function () { close(false); });
   }
 
   function stopPolls() {
     if (devPoll) { clearInterval(devPoll); devPoll = null; }
   }
 
-  function segRow(box, label, desc, current, options, onPick) {
-    var row = document.createElement('div');
-    row.className = 'sx-row';
-    var left = document.createElement('div');
-    left.innerHTML = '<div class="sx-rl">' + esc(label) + '</div>' +
-      (desc ? '<div class="sx-rd">' + esc(desc) + '</div>' : '');
-    var right = document.createElement('div');
-    right.className = 'sx-seg';
-    for (var i = 0; i < options.length; i++) {
-      (function (opt) {
-        var b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'sx-btn' + (String(current) === String(opt[0]) ? ' on' : '');
-        b.textContent = opt[1];
-        STRIDE_TOUCH.tap(b, function () { onPick(opt[0]); });
-        right.appendChild(b);
-      })(options[i]);
-    }
-    row.appendChild(left);
-    row.appendChild(right);
-    box.appendChild(row);
+  function applyGlobalPatch(patch) {
+    var st = STRIDE_BRIDGE.saveGlobal(patch);
+    if (st && global.STRIDE_APP) global.STRIDE_APP.syncState(st, true);
+    render();
   }
 
   function renderNav() {
@@ -89,6 +66,13 @@
         nav.appendChild(b);
       })(tabs[i]);
     }
+
+    var quitNavBtn = document.createElement('button');
+    quitNavBtn.type = 'button';
+    quitNavBtn.className = 'sx-tab sx-nav-quit';
+    quitNavBtn.textContent = '\u23fb  ' + t('btn_quit');
+    STRIDE_TOUCH.tap(quitNavBtn, function () { STRIDE_BRIDGE.quitApp(); });
+    nav.appendChild(quitNavBtn);
   }
 
   // ---- Tab 1: People (Add / Rename / Remove / Guest) ----------------------
@@ -107,13 +91,16 @@
         var hrTxt = (p.hr && p.hr.address) ? (' · \u2665 ' + (p.hr.name || p.hr.address)) : '';
         var left = document.createElement('div');
         left.className = 'sx-person-left';
+        var hudTxt = (global.STRIDE_HUDS && global.STRIDE_HUDS.displayName)
+          ? global.STRIDE_HUDS.displayName(p.hudId || 'track', global.STRIDE_I18N)
+          : (p.hudId || 'track');
         left.innerHTML =
           '<div class="sx-mini-av" style="background:' + esc(p.color || '#39e0ff') + '">' +
-            (global.STRIDE_ICONS ? global.STRIDE_ICONS.avatarContent(p, 20) : esc(initials(p.name))) +
+            global.STRIDE_ICONS.avatarContent(p, 20) +
           '</div>' +
           '<div>' +
             '<div class="sx-rl">' + esc(p.name) + '</div>' +
-            '<div class="sx-rd">' + esc((p.language || 'fr').toUpperCase()) + ' · ' + esc(unitTxt) + ' · ' + esc(p.hudId || 'track') + esc(hrTxt) + '</div>' +
+            '<div class="sx-rd">' + esc((p.language || 'fr').toUpperCase()) + ' · ' + esc(unitTxt) + ' · ' + esc(hudTxt) + esc(hrTxt) + '</div>' +
           '</div>';
 
         var actions = document.createElement('div');
@@ -131,7 +118,7 @@
             onSubmit: function (newName) {
               var res = STRIDE_BRIDGE.renameProfile(p.id, newName);
               if (!res || !res.ok) return t('gs_name_error');
-              if (global.STRIDE_APP) global.STRIDE_APP.syncState(res.state);
+              if (global.STRIDE_APP) global.STRIDE_APP.syncState(res.state, true);
               render();
               return null;
             }
@@ -145,7 +132,7 @@
         STRIDE_TOUCH.tap(delBtn, function () {
           STRIDE_OVERLAYS.confirm(t('gs_delete_confirm', { name: p.name }), function () {
             var res = STRIDE_BRIDGE.deleteProfile(p.id);
-            if (res && res.state && global.STRIDE_APP) global.STRIDE_APP.syncState(res.state);
+            if (res && res.state && global.STRIDE_APP) global.STRIDE_APP.syncState(res.state, true);
             render();
           }, true);
         });
@@ -165,33 +152,14 @@
     addBtn.type = 'button';
     addBtn.className = 'sx-btn pri';
     addBtn.textContent = '+ ' + t('btn_add_person');
-    STRIDE_TOUCH.tap(addBtn, function () {
-      var nextColor = STRIDE_KEYBOARD.PALETTE[profiles.length % STRIDE_KEYBOARD.PALETTE.length];
-      STRIDE_KEYBOARD.open({
-        title: t('gs_add_title'),
-        initialValue: '',
-        showColors: true,
-        initialColor: nextColor,
-        onSubmit: function (name, color) {
-          var res = STRIDE_BRIDGE.createProfile(name, color);
-          if (!res || !res.ok) return t('gs_name_error');
-          if (global.STRIDE_APP) global.STRIDE_APP.syncState(res.state);
-          render();
-          return null;
-        }
-      });
-    });
+    STRIDE_TOUCH.tap(addBtn, openAddPerson);
     addRow.appendChild(addBtn);
     box.appendChild(addRow);
 
-    segRow(box, t('gs_allow_guest'), t('gs_allow_guest_desc'),
+    global.STRIDE_UI.segRow(box, t('gs_allow_guest'), t('gs_allow_guest_desc'),
       g.allowGuest !== false ? 'true' : 'false',
       [['true', t('on')], ['false', t('off')]],
-      function (v) {
-        var st = STRIDE_BRIDGE.saveGlobal({ allowGuest: v === 'true' });
-        if (st && global.STRIDE_APP) global.STRIDE_APP.syncState(st);
-        render();
-      });
+      function (v) { applyGlobalPatch({ allowGuest: v === 'true' }); });
   }
 
   // ---- Tab 2: Shared Options (Console & Treadmill Machine) ----------------
@@ -199,45 +167,25 @@
     var g = state.global || {};
     box.innerHTML = '<div class="sx-sub">' + esc(t('gs_common_sub')) + '</div>';
 
-    segRow(box, t('gs_home_lang'), t('gs_home_lang_desc'), g.language || 'fr',
+    global.STRIDE_UI.segRow(box, t('gs_home_lang'), t('gs_home_lang_desc'), g.language || 'fr',
       [['fr', 'Fran\u00e7ais'], ['en', 'English']],
-      function (v) {
-        var st = STRIDE_BRIDGE.saveGlobal({ language: v });
-        if (st && global.STRIDE_APP) global.STRIDE_APP.syncState(st);
-        render();
-      });
+      function (v) { applyGlobalPatch({ language: v }); });
 
-    segRow(box, t('gs_brightness'), '', g.brightness || 'normal',
+    global.STRIDE_UI.segRow(box, t('gs_brightness'), '', g.brightness || 'normal',
       [['dim', t('bright_dim')], ['normal', t('bright_normal')], ['bright', t('bright_bright')]],
-      function (v) {
-        var st = STRIDE_BRIDGE.saveGlobal({ brightness: v });
-        if (st && global.STRIDE_APP) global.STRIDE_APP.syncState(st);
-        render();
-      });
+      function (v) { applyGlobalPatch({ brightness: v }); });
 
-    segRow(box, t('gs_sleep'), t('gs_sleep_desc'), g.sleepMin != null ? g.sleepMin : 5,
+    global.STRIDE_UI.segRow(box, t('gs_sleep'), t('gs_sleep_desc'), g.sleepMin != null ? g.sleepMin : 5,
       [[2, '2 min'], [5, '5 min'], [15, '15 min'], [30, '30 min'], [0, t('off')]],
-      function (v) {
-        var st = STRIDE_BRIDGE.saveGlobal({ sleepMin: Number(v) });
-        if (st && global.STRIDE_APP) global.STRIDE_APP.syncState(st);
-        render();
-      });
+      function (v) { applyGlobalPatch({ sleepMin: Number(v) }); });
 
-    segRow(box, t('gs_ui_scale'), t('gs_ui_scale_desc'), g.uiScale || 100,
+    global.STRIDE_UI.segRow(box, t('gs_ui_scale'), t('gs_ui_scale_desc'), g.uiScale || 100,
       [[85, '85%'], [95, '95%'], [100, '100%'], [110, '110%'], [120, '120%'], [125, '125%']],
-      function (v) {
-        var st = STRIDE_BRIDGE.saveGlobal({ uiScale: Number(v) });
-        if (st && global.STRIDE_APP) global.STRIDE_APP.syncState(st);
-        render();
-      });
+      function (v) { applyGlobalPatch({ uiScale: Number(v) }); });
 
-    segRow(box, t('gs_clock_format'), '', g.clock24h !== false ? '24' : '12',
+    global.STRIDE_UI.segRow(box, t('gs_clock_format'), '', g.clock24h !== false ? '24' : '12',
       [['24', t('clock_24h')], ['12', t('clock_12h')]],
-      function (v) {
-        var st = STRIDE_BRIDGE.saveGlobal({ clock24h: v === '24' });
-        if (st && global.STRIDE_APP) global.STRIDE_APP.syncState(st);
-        render();
-      });
+      function (v) { applyGlobalPatch({ clock24h: v === '24' }); });
 
     var grp = document.createElement('div');
     grp.className = 'sx-group';
@@ -262,20 +210,14 @@
     wakeBtn.type = 'button';
     wakeBtn.className = 'sx-btn pri';
     wakeBtn.textContent = t('btn_wake');
-    STRIDE_TOUCH.tap(wakeBtn, function () { STRIDE_BRIDGE.wakeBoard(); });
+    STRIDE_TOUCH.tap(wakeBtn, function () {
+      STRIDE_BRIDGE.wakeBoard();
+      if (global.STRIDE_OVERLAYS && global.STRIDE_OVERLAYS.checkBoardWake) {
+        global.STRIDE_OVERLAYS.checkBoardWake();
+      }
+    });
     wakeRow.appendChild(wakeBtn);
     box.appendChild(wakeRow);
-
-    var quitRow = document.createElement('div');
-    quitRow.className = 'sx-row';
-    quitRow.innerHTML = '<div><div class="sx-rl">' + esc(t('btn_quit')) + '</div><div class="sx-rd">' + esc(t('gs_quit_desc')) + '</div></div>';
-    var quitBtn = document.createElement('button');
-    quitBtn.type = 'button';
-    quitBtn.className = 'sx-btn';
-    quitBtn.textContent = t('btn_quit');
-    STRIDE_TOUCH.tap(quitBtn, function () { STRIDE_BRIDGE.quitApp(); });
-    quitRow.appendChild(quitBtn);
-    box.appendChild(quitRow);
 
     var resetRow = document.createElement('div');
     resetRow.className = 'sx-row';
@@ -287,7 +229,7 @@
     STRIDE_TOUCH.tap(resetBtn, function () {
       STRIDE_OVERLAYS.confirm(t('gs_reset_confirm'), function () {
         var st = STRIDE_BRIDGE.resetGlobal(true);
-        if (st && global.STRIDE_APP) global.STRIDE_APP.syncState(st);
+        if (st && global.STRIDE_APP) global.STRIDE_APP.syncState(st, true);
         render();
       }, true);
     });
@@ -382,12 +324,12 @@
     render();
   }
 
-  function close() {
+  function close(silent) {
     stopPolls();
     if (global.STRIDE_KEYBOARD) global.STRIDE_KEYBOARD.close();
     if (!host || !host.classList.contains('open')) return;
     host.classList.remove('open');
-    if (global.STRIDE_APP) global.STRIDE_APP.refresh();
+    if (!silent && global.STRIDE_APP) global.STRIDE_APP.refresh();
   }
 
   function openAddPerson() {
@@ -395,7 +337,8 @@
       ? global.STRIDE_APP.getState()
       : STRIDE_BRIDGE.getAppState();
     var profiles = (state && state.profiles) || [];
-    var nextColor = STRIDE_KEYBOARD.PALETTE[profiles.length % STRIDE_KEYBOARD.PALETTE.length];
+    var pal = global.STRIDE_ICONS.PALETTE;
+    var nextColor = pal[profiles.length % pal.length];
     STRIDE_KEYBOARD.open({
       title: t('gs_add_title'),
       initialValue: '',
@@ -404,8 +347,9 @@
       onSubmit: function (name, color) {
         var res = STRIDE_BRIDGE.createProfile(name, color);
         if (!res || !res.ok) return t('gs_name_error');
-        if (global.STRIDE_APP) global.STRIDE_APP.syncState(res.state);
-        if (host && host.classList.contains('open')) render();
+        var isOpen = !!(host && host.classList.contains('open'));
+        if (global.STRIDE_APP) global.STRIDE_APP.syncState(res.state, isOpen);
+        if (isOpen) render();
         return null;
       }
     });

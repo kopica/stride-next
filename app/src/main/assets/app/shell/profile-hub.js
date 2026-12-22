@@ -15,21 +15,6 @@
   function t(k, vars) { return global.STRIDE_I18N.t(k, vars); }
   function esc(s) { return global.STRIDE_I18N.esc(s); }
 
-  function initials(name) {
-    var parts = String(name || '?').trim().split(/\s+/);
-    if (parts.length >= 2) return (parts[0].charAt(0) + parts[1].charAt(0)).toUpperCase();
-    return String(name || '?').trim().slice(0, 2).toUpperCase();
-  }
-
-  function usbPillInfo(usbState) {
-    if (global.STRIDE_BRIDGE && global.STRIDE_BRIDGE.isSimulated) return null;
-    if (usbState === 'CONNECTED') return null;
-    if (usbState === 'NEED_PERMISSION') return { cls: 'warn', text: t('usb_permission') };
-    if (usbState === 'OPEN_FAILED') return { cls: 'err', text: t('usb_failed') };
-    if (usbState === 'RELEASED') return { cls: 'warn', text: t('usb_released') };
-    return { cls: 'warn', text: t('usb_waiting') };
-  }
-
   function startOfDayMs(d) {
     return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   }
@@ -42,13 +27,8 @@
     var diffDays = Math.round((todayMs - dayMs) / 86400000);
     if (diffDays === 0) return t('hub_today');
     if (diffDays === 1) return t('hub_yesterday');
-    var loc = (global.STRIDE_I18N && typeof global.STRIDE_I18N.lang === 'function' && global.STRIDE_I18N.lang() === 'en') ? 'en-US' : 'fr-FR';
-    try {
-      var s = d.toLocaleDateString(loc, { weekday: 'long' });
-      return s.charAt(0).toUpperCase() + s.slice(1);
-    } catch (e) {
-      return d.toDateString();
-    }
+    var days = t('hub_days_long').split(',');
+    return days[d.getDay()] || d.toDateString();
   }
 
   function formatTotalDuration(totalSec) {
@@ -93,7 +73,7 @@
 
     var dayLabels = t('hub_days_short').split(',');
     var ringsHtml = '';
-    var checkSvg = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+    var checkSvg = global.STRIDE_ICONS.CHECK_SVG;
     for (var d = 0; d < 7; d++) {
       var cls = 'hub-day' + (dayDone[d] ? ' done' : '') + (d === dow ? ' today' : '');
       ringsHtml +=
@@ -188,12 +168,11 @@
     var g = (appState && appState.global) || {};
     var displayName = profile.isGuest ? t('guest_name') : profile.name;
     var clockStr = global.STRIDE_I18N.formatClock(new Date(), g.clock24h !== false);
-    var pill = usbPillInfo(appState && appState.usbState);
+    var pill = global.STRIDE_UI.usbPillInfo(appState && appState.usbState);
 
     var w = profile.workout || {};
     var wMin = w.warmupMin != null ? w.warmupMin : 2;
     var wKph = w.warmupKph != null ? w.warmupKph : 3.0;
-    var cdMin = w.cooldownMin != null ? w.cooldownMin : 2;
 
     var startHint = wMin > 0
       ? t('hub_start_hint', { warmup: wMin, speed: STRIDE_UNITS.speedLabel(wKph, profile) })
@@ -222,8 +201,8 @@
           '<div class="hub-id-row">' +
             '<div class="v2-avatar hub-avatar" style="background:' + esc(profile.color || '#39e0ff') + '">' +
               (profile.isGuest
-                ? (global.STRIDE_ICONS ? global.STRIDE_ICONS.guestSvg(42) : '?')
-                : (global.STRIDE_ICONS ? global.STRIDE_ICONS.avatarContent(profile, 44) : esc(initials(displayName)))) +
+                ? global.STRIDE_ICONS.guestSvg(42)
+                : global.STRIDE_ICONS.avatarContent(profile, 44)) +
             '</div>' +
             '<div class="hub-greet-box">' +
               '<h1>' + esc(STRIDE_I18N.greeting(displayName)) + '</h1>' +
@@ -236,7 +215,7 @@
           '</button>' +
           '<div class="hub-start-hint">' + esc(startHint) + ' \u00b7 ' + esc(t('safety_clip_hint')) + '</div>' +
           '<div class="hub-modes">' +
-            '<button type="button" class="hub-mode-pill on" id="v2HubFreeMode">' + esc(t('hub_mode_free')) + '</button>' +
+            '<div class="hub-mode-pill on">' + esc(t('hub_mode_free')) + '</div>' +
           '</div>' +
         '</div>' +
         '<div class="hub-right">' +
@@ -255,36 +234,16 @@
       stopPolling();
       if (global.STRIDE_APP) global.STRIDE_APP.returnToHome();
     });
-    function launchWorkout() {
-      if (global.STRIDE_OVERLAYS && typeof global.STRIDE_OVERLAYS.checkBoardWake === 'function' &&
-          STRIDE_BRIDGE.wakeState() !== 'awake') {
-        global.STRIDE_OVERLAYS.checkBoardWake(function () {
-          if (STRIDE_BRIDGE.wakeState() === 'awake') STRIDE_BRIDGE.startWorkout();
-        });
-        return;
-      }
-      STRIDE_BRIDGE.startWorkout();
-    }
-
-    STRIDE_TOUCH.tap(document.getElementById('v2HubStart'), launchWorkout);
+    STRIDE_TOUCH.tap(document.getElementById('v2HubStart'), global.STRIDE_UI.launchWorkout);
     STRIDE_TOUCH.tap(document.getElementById('v2HubSettings'), function () {
-      if (global.STRIDE_PERSON_SETTINGS) global.STRIDE_PERSON_SETTINGS.open(profile.id, 'display');
+      if (global.STRIDE_PERSON_SETTINGS) global.STRIDE_PERSON_SETTINGS.open(profile.id, 'hud');
     });
     STRIDE_TOUCH.tap(document.getElementById('v2HubHrCard'), function () {
-      var hasPaired = !!(profile.hr && profile.hr.address && profile.hr.source !== 'grips');
-      if (hasPaired) {
-        var st = STRIDE_BRIDGE.hrStatusForProfile(profile.id) || {};
-        if (st.connected) return;
-        if (STRIDE_BRIDGE.hrReconnect) STRIDE_BRIDGE.hrReconnect(profile.id);
-        var card = document.getElementById('v2HubHrCard');
-        var subEl = card && card.querySelector('.hub-hr-sub');
-        if (subEl) subEl.textContent = t('hub_hr_searching');
-        setTimeout(function () {
-          if (currentProfileId === profile.id) refreshHrCard(profile.id);
-        }, 900);
-      } else {
-        if (global.STRIDE_PERSON_SETTINGS) global.STRIDE_PERSON_SETTINGS.open(profile.id, 'hr');
+      var st = STRIDE_BRIDGE.hrStatusForProfile(profile.id) || {};
+      if (st.address && st.source !== 'grips' && !st.connected && STRIDE_BRIDGE.hrReconnect) {
+        STRIDE_BRIDGE.hrReconnect(profile.id);
       }
+      if (global.STRIDE_PERSON_SETTINGS) global.STRIDE_PERSON_SETTINGS.open(profile.id, 'hr');
     });
 
     refreshHrCard(profile.id);
@@ -293,32 +252,10 @@
     }, 1500);
   }
 
-  function updateClock(appState) {
-    var clk = document.getElementById('v2HubClock');
-    if (clk) {
-      var g = (appState && appState.global) || {};
-      clk.textContent = global.STRIDE_I18N.formatClock(new Date(), g.clock24h !== false);
-    }
-  }
-
-  function updateUsb(usbState) {
-    var el = document.getElementById('v2HubUsb');
-    if (!el) return;
-    var pill = usbPillInfo(usbState);
-    if (!pill) {
-      el.style.display = 'none';
-      el.innerHTML = '';
-      return;
-    }
-    el.style.display = 'inline-flex';
-    el.className = 'v2-pill ' + pill.cls;
-    el.innerHTML = '<span class="v2-dot"></span><span>' + esc(pill.text) + '</span>';
-  }
-
   global.STRIDE_HUB = {
     render: render,
     stopPolling: stopPolling,
-    updateClock: updateClock,
-    updateUsb: updateUsb
+    updateClock: function (appState) { global.STRIDE_UI.updateClockEl('v2HubClock', appState); },
+    updateUsb: function (usbState) { global.STRIDE_UI.updateUsbEl('v2HubUsb', usbState); }
   };
 })(window);

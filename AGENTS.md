@@ -8,7 +8,7 @@
 
 ### Zone A — FROZEN TREADMILL BOX (**STRICTLY READ-ONLY**)
 - `engine/` — Pure-JVM FitPro protocol, `SafetyFrameFirewall`, `DMK` safety-key latch, physical button precedence, workout state machine, `FlightRecorder`, and hardware safety tests.
-- `core-android/` — Android `TreadmillBox` console driver (USB HID auto-discovery, permission handling, automatic idle USB release, crash black-box persistence, conflated UI state isolation, and `SimulatedTreadmillBox`).
+- `core-android/` — Android `TreadmillBox` console driver (USB HID auto-discovery, permission handling, automatic idle USB release, crash black-box persistence, and conflated UI state isolation).
 - `core.lock` — Cryptographic SHA-256 seal of the Frozen Treadmill Box, verified on every build (`verifyCoreLock`) and in GitHub Actions (`.github/workflows/box-guard.yml`).
 - `build.gradle.kts`, `settings.gradle.kts`, `.github/` — Build integrity gates and CI enforcement.
 
@@ -18,11 +18,11 @@
 3. **NEVER access `UsbManager` or raw FitPro frames from `app/`**.
 
 ### Zone B — REPLACEABLE UI SHELL (**OPEN FOR MODIFICATION & FULL REWRITES**)
-- `app/` — User interface (WebView HTML/CSS/JS, Jetpack Compose, or any future UI stack), walker profiles, display preferences (`Settings.kt`), optional BLE chest-strap (`HeartRate.kt`), and developer test observer (`PhysicalLab.kt`).
+- `app/` — User interface (WebView HTML/CSS/JS, Jetpack Compose, or any future UI stack), walker profiles, display preferences, optional BLE chest-strap (`HeartRate.kt`), and debug-only developer test observer (`app/src/debug/.../PhysicalLab.kt` + `LabSupport.kt`).
 - `docs/` — Documentation and UI contract reference.
 
 When asked to redesign the UI, adapt the layout for another ProForm / NordicTrack / Freemotion screen size (7" to 22", landscape or portrait), or add features (workouts, Zwift, MQTT / Home Assistant, localization):
-- Work **exclusively inside `app/`** (or in a brand-new standalone project consuming `dev.stride:treadmill-box:1.0.0`).
+- Work **exclusively inside `app/`** (or in a separate module consuming `:core-android`).
 - Follow **`docs/BOX_CONTRACT.md`** as your sole API reference to the treadmill.
 
 ---

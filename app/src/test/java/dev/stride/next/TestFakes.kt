@@ -1,0 +1,126 @@
+package dev.stride.next
+
+import dev.stride.next.bridge.BridgeHost
+import dev.stride.next.core.HrSourceMode
+import dev.stride.next.core.TreadmillBox
+import dev.stride.next.core.UsbLinkState
+import dev.stride.next.data.ConfigStore
+import dev.stride.next.data.LegacySettingsSnapshot
+import dev.stride.next.engine.EngineSession
+import dev.stride.next.engine.EngineState
+import dev.stride.next.engine.FlightRecorder
+import dev.stride.next.session.HeartRateController
+import dev.stride.next.session.HeartRateDevice
+
+/** Shared pure-JVM test doubles for `:app` unit tests. */
+class InMemoryConfigStore(
+    var json: String? = null,
+    var legacy: LegacySettingsSnapshot? = null,
+) : ConfigStore {
+    var writes = 0
+    var corruptBackups = 0
+    override fun readDocument(): String? = json
+    override fun writeDocument(json: String) {
+        this.json = json
+        writes++
+    }
+    override fun backupCorruptDocument() {
+        corruptBackups++
+    }
+    override fun readLegacySnapshot(): LegacySettingsSnapshot? = legacy
+}
+
+class FakeHeartRateController(
+    var devices: List<HeartRateDevice> = emptyList(),
+    var onDisconnectZero: (() -> Unit)? = null,
+) : HeartRateController {
+    override var available: Boolean = true
+    override var scanning: Boolean = false
+    override var connected: Boolean = false
+    override var battery: Int = -1
+
+    var currentBpm: Int = 0
+    var address: String = ""
+    val events = mutableListOf<String>()
+
+    override fun bpm(): Int = currentBpm
+    override fun activeAddress(): String = address
+    override fun scan() { scanning = true; events += "scan" }
+    override fun stopScan() { scanning = false; events += "stopScan" }
+    override fun discoveredDevices(): List<HeartRateDevice> = devices
+    override fun connect(address: String) {
+        this.address = address
+        this.connected = true
+        events += "connect:$address"
+    }
+    override fun disconnect() {
+        this.address = ""
+        this.connected = false
+        this.currentBpm = 0
+        this.battery = -1
+        events += "disconnect"
+        onDisconnectZero?.invoke()
+    }
+}
+
+class FakeTreadmillBox(
+    override val coreHash: String = "core12345678",
+    override val engineHash: String = "eng123456789",
+    var flightPath: String? = "/tmp/flight.jsonl",
+) : TreadmillBox {
+    var state: EngineState = EngineState(session = EngineSession.WELCOME, boardMode = 1, boardOk = true)
+    var lastWarmupMs: Long = -1L
+    var lastWarmupKph: Double = -1.0
+    var lastCooldownMs: Long = -1L
+    var lastHrMode: HrSourceMode = HrSourceMode.AUTO
+    var lastExternalBpm: Int = -1
+    var endedWithCooldownMs: Long = -1L
+    var startCalls: Int = 0
+
+    override fun currentState(): EngineState = state
+    override fun usbState(): UsbLinkState = UsbLinkState.CONNECTED
+    override fun usbError(): String? = null
+    override fun addListener(listener: TreadmillBox.Listener) {}
+    override fun removeListener(listener: TreadmillBox.Listener) {}
+    override fun startWorkout() {
+        startCalls++
+        state = state.copy(session = EngineSession.ACTIVE)
+    }
+    override fun skipWarmup() {}
+    override fun skipCooldown() {}
+    override fun pauseBelt() { state = state.copy(session = EngineSession.PAUSED) }
+    override fun resumeBelt() { state = state.copy(session = EngineSession.ACTIVE) }
+    override fun endWorkout() { endedWithCooldownMs = lastCooldownMs; state = state.copy(session = EngineSession.SUMMARY) }
+    override fun endWorkout(cooldownMs: Long) { endedWithCooldownMs = cooldownMs; state = state.copy(session = EngineSession.SUMMARY) }
+    override fun home() { state = state.copy(session = EngineSession.WELCOME) }
+    override fun stepSpeed(deltaKph: Double) {}
+    override fun setSpeed(kph: Double) {}
+    override fun setResumeSpeed(kph: Double) {}
+    override fun stepIncline(deltaPct: Double) {}
+    override fun cycleFan() {}
+    override fun setFan(level: Int) {}
+    override fun ackSafetyKey() {}
+    override fun wakeState(): String = "awake"
+    override fun wakeBoard() {}
+    override fun configureWorkout(warmupMs: Long, warmupKph: Double, cooldownMs: Long) {
+        lastWarmupMs = warmupMs
+        lastWarmupKph = warmupKph
+        lastCooldownMs = cooldownMs
+    }
+    override fun setHeartRateMode(mode: HrSourceMode) { lastHrMode = mode }
+    override fun reportExternalHeartRate(bpm: Int) { lastExternalBpm = bpm }
+    override fun dumpFlightBox(reason: String): String? = flightPath
+    override fun recordMarker(tag: String, text: String) {}
+    override fun flightSnapshot(): List<FlightRecorder.Event> = emptyList()
+}
+
+class FakeBridgeHost : BridgeHost {
+    var brightnessApplies = 0
+    var scanRequests = 0
+    var quitCalls = 0
+    override fun applyBrightness() { brightnessApplies++ }
+    override fun dimScreen(on: Boolean) {}
+    override fun requestHrScan() { scanRequests++ }
+    override fun quitApp() { quitCalls++ }
+    override fun buildMetadata(): Map<String, Any?> = linkedMapOf("version" to "2.0.0", "build" to 2, "android" to "7.0")
+}

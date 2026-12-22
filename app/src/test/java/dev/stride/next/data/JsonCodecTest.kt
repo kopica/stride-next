@@ -49,5 +49,48 @@ class JsonCodecTest {
         assertNull(JsonCodec.parseObject("{not valid"))
         assertNull(JsonCodec.parseObject("[1, 2, 3]"))
         assertNull(JsonCodec.parseArray("""{"a":1}"""))
+        assertNull(JsonCodec.parseObject("""{"a":1} trailing"""))
+        assertNull(JsonCodec.parseArray("""[1,2] trailing"""))
+    }
+
+    @Test
+    fun parsesArraysHandlesNonFiniteAndTypedHelpersRespectDefaults() {
+        val arr = JsonCodec.parseArray("""[1, "two", true, null, {"k":3.5}]""")
+        assertNotNull(arr)
+        assertEquals(5, arr!!.size)
+        assertEquals(1L, arr[0])
+        assertEquals("two", arr[1])
+
+        // Non-finite numbers stringify to null, integral doubles round-trip cleanly
+        val encoded = JsonCodec.stringify(
+            linkedMapOf(
+                "nan" to Double.NaN,
+                "inf" to Double.POSITIVE_INFINITY,
+                "whole" to 3.0,
+                "ts" to 1_760_000_000_000L,
+            )
+        )
+        val decoded = JsonCodec.parseObject(encoded)!!
+        assertNull(decoded["nan"])
+        assertNull(decoded["inf"])
+        assertEquals(3.0, decoded.dbl("whole"), 1e-6)
+        assertEquals(1_760_000_000_000L, decoded["ts"])
+
+        // Typed helpers handle NaN, overflow, and invalid boolean strings safely
+        val edge = linkedMapOf<String, Any?>(
+            "nanDbl" to Double.NaN,
+            "infStr" to "Infinity",
+            "hugeLong" to Long.MAX_VALUE,
+            "badBool" to "maybe",
+            "falseBool" to "FALSE",
+            "trueBool" to "True",
+        )
+        assertEquals(7, edge.int("nanDbl", 7))
+        assertEquals(7, edge.int("infStr", 7))
+        assertEquals(7, edge.int("hugeLong", 7))
+        assertEquals(true, edge.bool("badBool", default = true))
+        assertEquals(false, edge.bool("badBool", default = false))
+        assertEquals(false, edge.bool("falseBool", default = true))
+        assertEquals(true, edge.bool("trueBool", default = false))
     }
 }

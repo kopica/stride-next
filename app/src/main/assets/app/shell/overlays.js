@@ -13,8 +13,8 @@
   var confirmEl = null;
 
   function nowMs() {
-    return (global.performance && typeof global.performance.now === 'function')
-      ? global.performance.now()
+    return (global.STRIDE_TOUCH && global.STRIDE_TOUCH.nowMs)
+      ? global.STRIDE_TOUCH.nowMs()
       : Date.now();
   }
 
@@ -54,13 +54,13 @@
       e.preventDefault();
       e.stopPropagation();
       lastActivityMs = nowMs();
-      if (sleeping) wakeFromSleep();
+      if (sleeping) wakeFromSleep(true);
     }, { passive: false });
     sleepEl.addEventListener('mousedown', function (e) {
       e.preventDefault();
       e.stopPropagation();
       lastActivityMs = nowMs();
-      if (sleeping) wakeFromSleep();
+      if (sleeping) wakeFromSleep(true);
     });
 
     // Track user activity in capture phase solely to reset idle timer
@@ -86,7 +86,7 @@
       }
       return;
     }
-    if (sleeping) wakeFromSleep();
+    if (sleeping) wakeFromSleep(true);
     if (global.STRIDE_TOUCH && global.STRIDE_TOUCH.stopAllSteppers) {
       global.STRIDE_TOUCH.stopAllSteppers();
     }
@@ -120,6 +120,7 @@
   }
 
   function setDeepSleep(on) {
+    if (on && !sleeping) return;
     deepSleeping = !!on;
     if (!sleepEl) return;
     if (deepSleeping) sleepEl.classList.add('deep');
@@ -130,14 +131,23 @@
     }
   }
 
+  function closeWake() {
+    clearInterval(wakePoll);
+    wakePoll = null;
+    if (!wakeEl) return;
+    wakeEl.classList.remove('open');
+    wakeEl.innerHTML = '';
+  }
+
   function enterSleep() {
     if (sleeping) return;
     ensureDom();
     // Close any open modals/dialogs cleanly before dimming the screen
     closeConfirm();
+    closeWake();
     if (global.STRIDE_KEYBOARD && global.STRIDE_KEYBOARD.close) global.STRIDE_KEYBOARD.close();
-    if (global.STRIDE_GLOBAL_SETTINGS && global.STRIDE_GLOBAL_SETTINGS.close) global.STRIDE_GLOBAL_SETTINGS.close();
-    if (global.STRIDE_PERSON_SETTINGS && global.STRIDE_PERSON_SETTINGS.close) global.STRIDE_PERSON_SETTINGS.close();
+    if (global.STRIDE_GLOBAL_SETTINGS && global.STRIDE_GLOBAL_SETTINGS.close) global.STRIDE_GLOBAL_SETTINGS.close(true);
+    if (global.STRIDE_PERSON_SETTINGS && global.STRIDE_PERSON_SETTINGS.close) global.STRIDE_PERSON_SETTINGS.close(true);
     sleeping = true;
     deepSleeping = false;
     STRIDE_BRIDGE.dim(true);
@@ -148,7 +158,7 @@
     sleepEl.classList.add('open');
   }
 
-  function wakeFromSleep() {
+  function wakeFromSleep(skipBoardCheck) {
     if (!sleeping) return;
     sleeping = false;
     deepSleeping = false;
@@ -157,7 +167,7 @@
     STRIDE_BRIDGE.dim(false);
     setDeepSleep(false);
     if (sleepEl) sleepEl.classList.remove('open');
-    checkBoardWake();
+    if (!skipBoardCheck) checkBoardWake();
   }
 
   function checkBoardWake(onDone) {
@@ -242,8 +252,13 @@
       var mins = Number(g.sleepMin);
       if (!mins || mins <= 0) return;
       var activeMode = lastEngine && (lastEngine.mode === 'warmup' || lastEngine.mode === 'running' || lastEngine.mode === 'paused' || lastEngine.mode === 'cooldown');
-      if (lastEngine && (activeMode || lastEngine.dmk)) return;
-      if (global.STRIDE_LAB && global.STRIDE_LAB.active && global.STRIDE_LAB.active()) return;
+      if ((lastEngine && (activeMode || lastEngine.dmk)) ||
+          (global.STRIDE_LAB && global.STRIDE_LAB.active && global.STRIDE_LAB.active())) {
+        // Keep idle timer fresh during console-controlled workouts, DMK, or lab runs
+        // so the Summary screen never sleeps immediately upon workout completion.
+        lastActivityMs = nowMs();
+        return;
+      }
       if (nowMs() - lastActivityMs >= mins * 60000) {
         enterSleep();
       }
@@ -285,9 +300,82 @@
     onEngineState: onEngineState,
     confirm: confirmDialog,
     closeConfirm: closeConfirm,
+    closeWake: closeWake,
     checkBoardWake: checkBoardWake,
     setDeepSleep: setDeepSleep,
-    wakeFromSleep: wakeFromSleep,
-    resetIdle: function () { lastActivityMs = nowMs(); }
+    wakeFromSleep: wakeFromSleep
+  };
+
+  // ---- Shared Shell UI helpers (deduplicated across Home / Hub / Settings) -
+  function segRow(box, label, desc, current, options, onPick) {
+    var row = document.createElement('div');
+    row.className = 'sx-row';
+    var left = document.createElement('div');
+    left.innerHTML = '<div class="sx-rl">' + esc(label) + '</div>' +
+      (desc ? '<div class="sx-rd">' + esc(desc) + '</div>' : '');
+    var right = document.createElement('div');
+    right.className = 'sx-seg';
+    for (var i = 0; i < options.length; i++) {
+      (function (opt) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'sx-btn' + (String(current) === String(opt[0]) ? ' on' : '');
+        b.textContent = opt[1];
+        STRIDE_TOUCH.tap(b, function () { onPick(opt[0]); });
+        right.appendChild(b);
+      })(options[i]);
+    }
+    row.appendChild(left);
+    row.appendChild(right);
+    box.appendChild(row);
+  }
+
+  function usbPillInfo(usbState) {
+    if (global.STRIDE_BRIDGE && global.STRIDE_BRIDGE.isSimulated) return null;
+    if (usbState === 'CONNECTED') return null;
+    if (usbState === 'NEED_PERMISSION') return { cls: 'warn', text: t('usb_permission') };
+    if (usbState === 'OPEN_FAILED') return { cls: 'err', text: t('usb_failed') };
+    if (usbState === 'RELEASED') return { cls: 'warn', text: t('usb_released') };
+    return { cls: 'warn', text: t('usb_waiting') };
+  }
+
+  function updateClockEl(elId, appState) {
+    var clk = document.getElementById(elId);
+    if (clk) {
+      var g = (appState && appState.global) || {};
+      clk.textContent = global.STRIDE_I18N.formatClock(new Date(), g.clock24h !== false);
+    }
+  }
+
+  function updateUsbEl(elId, usbState) {
+    var el = document.getElementById(elId);
+    if (!el) return;
+    var pill = usbPillInfo(usbState);
+    if (!pill) {
+      el.style.display = 'none';
+      el.innerHTML = '';
+      return;
+    }
+    el.style.display = 'inline-flex';
+    el.className = 'v2-pill ' + pill.cls;
+    el.innerHTML = '<span class="v2-dot"></span><span>' + esc(pill.text) + '</span>';
+  }
+
+  function launchWorkout() {
+    if (STRIDE_BRIDGE.wakeState() !== 'awake') {
+      checkBoardWake(function () {
+        if (STRIDE_BRIDGE.wakeState() === 'awake') STRIDE_BRIDGE.startWorkout();
+      });
+      return;
+    }
+    STRIDE_BRIDGE.startWorkout();
+  }
+
+  global.STRIDE_UI = {
+    segRow: segRow,
+    usbPillInfo: usbPillInfo,
+    updateClockEl: updateClockEl,
+    updateUsbEl: updateUsbEl,
+    launchWorkout: launchWorkout
   };
 })(window);

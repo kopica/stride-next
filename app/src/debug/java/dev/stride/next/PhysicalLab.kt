@@ -109,9 +109,6 @@ class PhysicalLab(
         }
     }
 
-    /** Appends every black-box event recorded since the last flush to the scenario trace. */
-    private fun flushScenario() = synchronized(lock) { flushScenarioLocked() }
-
     private fun flushScenarioLocked() {
         val f = scenarioFile ?: return
         val fresh = box.flightSnapshot().filter { it.seq > lastSeq }
@@ -180,8 +177,6 @@ class PhysicalLab(
         path
     }
 
-    fun isRunning(): Boolean = synchronized(lock) { report != null }
-
     /** Lightweight list of the most recent runs for the « Test développeur » screen. */
     fun listReports(): String = synchronized(lock) {
         val out = JSONArray()
@@ -218,9 +213,14 @@ class PhysicalLab(
         val dir = runDir ?: return
         val r = report ?: return
         try {
+            val content = r.toString(2)
+            val target = File(dir, "report.json")
             val tmp = File(dir, "report.json.tmp")
-            tmp.writeText(r.toString(2), Charsets.UTF_8)
-            tmp.renameTo(File(dir, "report.json"))
+            tmp.writeText(content, Charsets.UTF_8)
+            if (!tmp.renameTo(target)) {
+                target.writeText(content, Charsets.UTF_8)
+                tmp.delete()
+            }
         } catch (e: Exception) {
             Log.e(tag, "LAB: could not write report: ${e.message}")
         }

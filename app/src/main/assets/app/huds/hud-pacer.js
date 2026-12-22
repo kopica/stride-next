@@ -9,6 +9,7 @@
 
   var els = null;
   var overlays = null;
+  var hrTracker = null;
   var presetBtns = [];
   var currentProfile = null;
 
@@ -18,20 +19,12 @@
   function mount(container, actions, ctx) {
     var p = (ctx && ctx.appState && ctx.appState.activeProfile) || { name: 'Guest', color: '#39e0ff', unitSystem: 'metric', speedMode: 'speed' };
     currentProfile = p;
-    var whoName = p.isGuest ? t('guest_name') : p.name;
+    hrTracker = STRIDE_HUD_COMMON.createHrTracker(p);
 
     var root = document.createElement('div');
     root.className = 'hud-root pcr-v3';
     root.innerHTML =
-      '<div class="hud-top">' +
-        '<div class="hud-top-l">' +
-          '<div class="hud-who" style="margin-left:0"><span class="hud-who-dot" style="background:' + esc(p.color || '#39e0ff') + '"></span><span>' + esc(whoName) + '</span></div>' +
-        '</div>' +
-        '<div class="v2-clock v2-clock-center" data-el="clock"></div>' +
-        '<div class="hud-top-r">' +
-          '<div class="hud-mode" data-el="mode">' + esc(t('mode_ready')) + '</div>' +
-        '</div>' +
-      '</div>' +
+      STRIDE_HUD_COMMON.headerHtml(p) +
 
       '<div class="pcr-phase-banner" data-el="phaseBanner">' +
         '<div class="pcr-phase-left">' +
@@ -67,10 +60,10 @@
             '</div>' +
             '<div class="pcr-tile-mid">' +
               '<button type="button" class="pcr-big-btn" data-el="spdDown">\u2212</button>' +
-              '<button type="button" class="pcr-val-wrap tappable" data-el="spdTap">' +
+              '<div role="button" class="pcr-val-wrap tappable" data-el="spdTap">' +
                 '<div class="pcr-val" data-el="spdVal">0.0</div>' +
                 '<div class="pcr-unit" data-el="spdUnit">km/h</div>' +
-              '</button>' +
+              '</div>' +
               '<button type="button" class="pcr-big-btn" data-el="spdUp">+</button>' +
             '</div>' +
             '<div class="pcr-tile-foot" data-el="spdSub">' + esc(t('tap_unit_hint')) + '</div>' +
@@ -105,24 +98,12 @@
       presets: q('presets'), btnFan: q('btnFan')
     };
 
-    STRIDE_TOUCH.stepper(q('incUp'), function (d) { actions.stepIncline(d); }, 0.5, 1.0);
-    STRIDE_TOUCH.stepper(q('incDown'), function (d) { actions.stepIncline(d); }, -0.5, -1.0);
-    STRIDE_TOUCH.stepper(q('spdUp'), function (isCoarse) {
-      var st = STRIDE_UNITS.speedStepsKph(currentProfile);
-      actions.stepSpeed(isCoarse ? st.coarse : st.fine);
-    }, false, true);
-    STRIDE_TOUCH.stepper(q('spdDown'), function (isCoarse) {
-      var st = STRIDE_UNITS.speedStepsKph(currentProfile);
-      actions.stepSpeed(-(isCoarse ? st.coarse : st.fine));
-    }, false, true);
-
-    STRIDE_TOUCH.tap(q('spdTap'), function () { actions.toggleSpeedMode(); });
-    STRIDE_TOUCH.tap(q('btnFan'), function () { actions.cycleFan(); });
-    (STRIDE_TOUCH.tapInstant || STRIDE_TOUCH.tap)(q('btnStop'), function () { actions.pause(); });
-    STRIDE_TOUCH.tap(q('phaseSkip'), function () {
-      if (els.phaseBanner.classList.contains('cooldown')) actions.skipCooldown();
-      else actions.skipWarmup();
-    });
+    STRIDE_HUD_COMMON.bindControls(
+      root,
+      actions,
+      function () { return currentProfile; },
+      function () { return !!(els && els.phaseBanner && els.phaseBanner.classList.contains('cooldown')); }
+    );
 
     presetBtns = STRIDE_HUD_COMMON.buildSpeedPresets(els.presets, p, actions);
     overlays = STRIDE_HUD_COMMON.attachOverlays(root, actions);
@@ -131,14 +112,12 @@
   function render(rawState, profile, ctx) {
     if (!els) return;
     currentProfile = profile || currentProfile;
+    var p = currentProfile;
     var s = STRIDE_HUD_COMMON.normalize(rawState);
     var g = (ctx && ctx.global) || {};
+    var hr = hrTracker ? hrTracker.update(Date.now(), s) : { hasHr: s.pulseBpm > 0, displayBpm: s.pulseBpm };
 
-    els.clock.textContent = global.STRIDE_I18N.formatClock(new Date(), g.clock24h !== false);
-
-    var mb = STRIDE_HUD_COMMON.modeBadge(s);
-    els.mode.textContent = mb.text;
-    els.mode.className = 'hud-mode' + (mb.cls ? ' ' + mb.cls : '');
+    STRIDE_HUD_COMMON.updateHeader(els, s, g);
 
     // Phase banner
     if ((s.mode === 'warmup' || s.mode === 'cooldown') && !s.awaitingStart && s.phaseLeftSec > 0) {
@@ -156,45 +135,51 @@
     els.incTarget.textContent = t('target') + ' ' + s.targetInclinePct.toFixed(1) + '%';
 
     // Speed / Pace / Both
-    var modeSpd = (profile && profile.speedMode) || 'speed';
+    var modeSpd = (p && p.speedMode) || 'speed';
     if (modeSpd === 'both') {
-      var imp = STRIDE_UNITS.isImperial(profile);
       els.spdLbl.textContent = t('speed') + ' \u00b7 ' + t('pace');
-      els.spdVal.textContent = STRIDE_UNITS.speedNumber(s.speedKph, profile);
+      els.spdVal.textContent = STRIDE_UNITS.speedNumber(s.speedKph, p);
       els.spdVal.className = 'pcr-val pace';
-      els.spdUnit.textContent = (imp ? 'mph' : 'km/h') + '  \u00b7  ' + STRIDE_UNITS.paceNumber(s.speedKph, profile) + ' ' + (imp ? 'min/mi' : 'min/km');
-      els.spdTarget.textContent = t('target') + ' ' + STRIDE_UNITS.speedLabel(s.selectedSpeedKph, profile);
+      els.spdUnit.textContent = STRIDE_UNITS.speedUnit(p) + ' \u00b7 ' + STRIDE_UNITS.paceNumber(s.speedKph, p) + ' ' + STRIDE_UNITS.paceUnit(p);
+      els.spdTarget.textContent = t('target') + ' ' + STRIDE_UNITS.speedLabel(s.selectedSpeedKph, p);
       els.spdSub.textContent = t('tap_unit_hint');
     } else {
-      var dsp = STRIDE_UNITS.displaySpeed(s.speedKph, profile);
+      var dsp = STRIDE_UNITS.displaySpeed(s.speedKph, p);
       els.spdLbl.textContent = dsp.isPace ? t('pace') : t('speed');
       els.spdVal.textContent = dsp.primary;
       els.spdVal.className = 'pcr-val' + (dsp.isPace ? ' pace' : '');
       els.spdUnit.textContent = dsp.unit;
-      els.spdTarget.textContent = t('target') + ' ' + STRIDE_UNITS.speedLabel(s.selectedSpeedKph, profile);
+      els.spdTarget.textContent = t('target') + ' ' + STRIDE_UNITS.speedLabel(s.selectedSpeedKph, p);
       els.spdSub.textContent = dsp.secondary + ' \u00b7 ' + t('tap_unit_hint');
     }
 
     // Bottom stat pills
-    var dist = STRIDE_UNITS.distance(s.distanceM, profile);
+    var dist = STRIDE_UNITS.distance(s.distanceM, p);
     els.mTime.textContent = STRIDE_UNITS.mmss(s.elapsedSec);
     els.mDist.textContent = dist.value;
     els.mDistUnit.textContent = dist.unit;
-    els.mCal.textContent = STRIDE_UNITS.formatInt(s.caloriesKcal, profile && profile.language);
-    els.mHr.textContent = s.pulseBpm > 0 ? String(s.pulseBpm) : '--';
+    els.mCal.textContent = STRIDE_UNITS.formatInt(s.caloriesKcal, p && p.language);
+    els.mHr.textContent = hr.hasHr ? String(hr.displayBpm || s.pulseBpm) : '--';
 
     // Fan & presets
-    els.btnFan.textContent = t('btn_fan') + ' · ' + STRIDE_HUD_COMMON.fanLabel(s.fanLevel);
-    els.btnFan.className = 'hud-fan-btn' + (s.fanLevel > 0 ? ' on' : '');
+    STRIDE_HUD_COMMON.updateFan(els.btnFan, s.fanLevel);
     STRIDE_HUD_COMMON.highlightPreset(presetBtns, s.selectedSpeedKph);
 
-    if (overlays) overlays.update(s, profile);
+    if (overlays) overlays.update(s, p);
   }
 
   function unmount() {
+    if (hrTracker) {
+      hrTracker.destroy();
+      hrTracker = null;
+    }
+    if (global.STRIDE_TOUCH && global.STRIDE_TOUCH.stopAllSteppers) {
+      global.STRIDE_TOUCH.stopAllSteppers();
+    }
     els = null;
     overlays = null;
     presetBtns = [];
+    currentProfile = null;
   }
 
   STRIDE_HUDS.register({

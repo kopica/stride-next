@@ -24,9 +24,6 @@ import dev.stride.next.data.AndroidConfigStore
 import dev.stride.next.data.ProfileRepository
 import dev.stride.next.engine.EngineState
 import dev.stride.next.session.SessionCoordinator
-import org.json.JSONObject
-import java.io.File
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * STRIDE Next — Replaceable UI shell (`:app`).
@@ -46,6 +43,8 @@ class MainActivity : Activity() {
         /** Stage 1 (dim clock at 2%) lasts this long before Stage 2 (1/255 pure black). */
         const val DEEP_SLEEP_AFTER_DIM_MS = 2 * 60_000L
 
+        private const val KEY_ACTIVE_PROFILE_ID = "active_profile_id"
+
         // UI v2 Single-Shell entry point
         private const val UI_ENTRY_URL = "file:///android_asset/app/index.html"
     }
@@ -54,7 +53,7 @@ class MainActivity : Activity() {
     private val box: TreadmillBox by lazy { TreadmillBox.get(this) }
     private val repo: ProfileRepository by lazy { ProfileRepository(AndroidConfigStore(this)) }
     private val strap: HeartRate by lazy {
-        HeartRate(applicationContext) { bpm -> coordinator.onExternalBpm(bpm) }
+        HeartRate(applicationContext) { addr, bpm -> coordinator.onExternalBpm(addr, bpm) }
     }
     private val coordinator: SessionCoordinator by lazy {
         SessionCoordinator(box, repo, strap)
@@ -64,37 +63,19 @@ class MainActivity : Activity() {
         pushStateOnUi(state, usb)
     }
 
-    /** « Test développeur » — observer-only physical test bench (never commands the engine). */
-    private val labLazy = lazy {
-        val base = getExternalFilesDir("lab") ?: File(filesDir, "lab")
-        base.mkdirs()
-        PhysicalLab(base, box, labBuildInfo(), TAG)
-    }
-    private val lab by labLazy
-
-    /** Scenario ids requested by `tools/lab/lab-run.sh` via `am start --es lab S1,S2`. */
-    private val labAutostart = AtomicReference("")
+    /** Debug-only « Test développeur » hook (no-op in release builds). */
+    private val labSupport by lazy { LabSupport(this, box, coordinator, ::buildMetadataMap) }
 
     /**
-     * Two-stage screen sleep (MediaTek Android 7.0 safe):
+     * Two-stage screen sleep (MediaTek Android 7.0 safe, main-thread only):
      *   0 = awake (configured brightness)
      *   1 = Stage 1 dim clock (0.02f)
      *   2 = Stage 2 backlight floor (0.004f = 1/255, pure black, idle 5 Hz repaints paused;
      *       deliberately keeps FLAG_KEEP_SCREEN_ON so the mtk-tpd touch controller stays awake)
      */
-    @Volatile private var sleepStage = 0
+    private var sleepStage = 0
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private val deepSleepRunnable = Runnable { enterDeepSleep() }
-
-    private fun labBuildInfo(): JSONObject = JSONObject()
-        .put("version", BuildConfig.VERSION_NAME)
-        .put("build", BuildConfig.VERSION_CODE)
-        .put("commit", BuildConfig.GIT_COMMIT)
-        .put("dirty", BuildConfig.GIT_DIRTY)
-        .put("engineHash", box.engineHash)
-        .put("coreHash", box.coreHash)
-        .put("debug", BuildConfig.DEBUG)
-        .put("android", Build.VERSION.RELEASE)
 
     private fun buildMetadataMap(): Map<String, Any?> = linkedMapOf(
         "version" to BuildConfig.VERSION_NAME,
@@ -105,20 +86,20 @@ class MainActivity : Activity() {
         "android" to Build.VERSION.RELEASE,
     )
 
-    private fun captureLabIntent(i: Intent?) {
-        val req = i?.getStringExtra("lab")?.trim().orEmpty()
-        if (req.isNotEmpty()) {
-            val clean = req.replace(Regex("[^A-Za-z0-9_,*-]"), "").take(200)
-            labAutostart.set(clean)
-            Log.e(TAG, "LAB autostart requested: $clean")
-        }
-    }
-
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
-        captureLabIntent(intent)
-        if (labAutostart.get().isNotEmpty() && ::web.isInitialized) {
-            web.evaluateJavascript("window.STRIDE_LAB && window.STRIDE_LAB.autostart()", null)
+        if (!intent?.getStringExtra("lab").isNullOrBlank() && sleepStage > 0) {
+            bridgeHost.dimScreen(false)
+            if (::web.isInitialized) {
+                web.evaluateJavascript("window.STRIDE_OVERLAYS && window.STRIDE_OVERLAYS.wakeFromSleep(true)", null)
+            }
+        }
+        labSupport.onNewIntent(intent, if (::web.isInitialized) web else null)
+    }
+
+    private fun setWindowBrightness(brightness: Float) {
+        window.attributes = window.attributes.apply {
+            screenBrightness = brightness
         }
     }
 
@@ -130,12 +111,11 @@ class MainActivity : Activity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 mainHandler.removeCallbacks(deepSleepRunnable)
                 if (on) {
+                    val st = box.currentState()
+                    if (st.hasActiveSession || st.dmk) return@runOnUiThread
                     if (sleepStage == 0) {
                         sleepStage = 1
-                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                        window.attributes = window.attributes.apply {
-                            screenBrightness = 0.02f
-                        }
+                        setWindowBrightness(0.02f)
                         Log.i(TAG, "sleep: stage 1 (dim clock); deep sleep in ${DEEP_SLEEP_AFTER_DIM_MS / 1000}s")
                     }
                     if (sleepStage == 1) {
@@ -144,10 +124,7 @@ class MainActivity : Activity() {
                 } else {
                     val was = sleepStage
                     sleepStage = 0
-                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    window.attributes = window.attributes.apply {
-                        screenBrightness = repo.global().brightnessFloat()
-                    }
+                    setWindowBrightness(repo.global().brightnessFloat())
                     if (was == 2 && ::web.isInitialized) {
                         web.evaluateJavascript("window.STRIDE_OVERLAYS && window.STRIDE_OVERLAYS.setDeepSleep(false)", null)
                     }
@@ -164,31 +141,10 @@ class MainActivity : Activity() {
         }
 
         override fun quitApp() {
-            runOnUiThread { finish() }
+            runOnUiThread { exitToAndroidLauncher() }
         }
 
         override fun buildMetadata(): Map<String, Any?> = buildMetadataMap()
-
-        override fun labScenarios(): String = try {
-            assets.open("lab/scenarios.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
-        } catch (e: Exception) {
-            Log.e(TAG, "LAB: cannot read scenarios.json: ${e.message}")
-            "{\"scenarios\":[]}"
-        }
-
-        override fun labBuild(): String =
-            labBuildInfo().put("maxTestKph", PhysicalLab.MAX_TEST_KPH).toString()
-
-        override fun labAutostart(): String = labAutostart.getAndSet("")
-
-        override fun labStartRun(ids: String, language: String): String =
-            lab.startRun(ids, language)
-
-        override fun labBegin(id: String) = lab.beginScenario(id)
-        override fun labMark(text: String) = lab.mark(text)
-        override fun labEnd(id: String, resultJson: String) = lab.endScenario(id, resultJson)
-        override fun labFinish(summaryJson: String): String = lab.finishRun(summaryJson)
-        override fun labReports(): String = lab.listReports()
     }
 
     private val bridge: AppBridge by lazy {
@@ -200,7 +156,10 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
 
-        captureLabIntent(intent)
+        savedInstanceState?.getString(KEY_ACTIVE_PROFILE_ID)?.takeIf { it.isNotBlank() }?.let { id ->
+            coordinator.selectProfile(id, force = true)
+        }
+
         applyBrightness()
 
         web = WebView(this).apply {
@@ -208,6 +167,7 @@ class MainActivity : Activity() {
             settings.domStorageEnabled = true
             setBackgroundColor(0xFF050B1F.toInt())
             addJavascriptInterface(bridge, "Stride")
+            labSupport.attach(this, intent)
             webChromeClient = object : WebChromeClient() {
                 override fun onConsoleMessage(cm: ConsoleMessage): Boolean {
                     Log.i("StrideNextJS", "${cm.sourceId()}:${cm.lineNumber()} [${cm.messageLevel()}] ${cm.message()}")
@@ -221,6 +181,16 @@ class MainActivity : Activity() {
         applyImmersiveMode()
 
         box.addListener(boxListener)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        coordinator.activeProfileId()?.let { outState.putString(KEY_ACTIVE_PROFILE_ID, it) }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        // Kiosk console: never tear down the active UI/BLE session on Back key; exit only via quitApp().
     }
 
     override fun onResume() {
@@ -248,25 +218,64 @@ class MainActivity : Activity() {
         // 0.004f (~1/255) hits the hardware floor on MediaTek without truncating to 0
         // (0.0f is treated by Android as "no override" and snaps back to system brightness).
         // Keep FLAG_KEEP_SCREEN_ON so the touch controller stays powered to wake on tap.
-        window.attributes = window.attributes.apply {
-            screenBrightness = 0.004f
-        }
+        setWindowBrightness(0.004f)
         if (::web.isInitialized) {
             web.evaluateJavascript("window.STRIDE_OVERLAYS && window.STRIDE_OVERLAYS.setDeepSleep(true)", null)
         }
         Log.i(TAG, "sleep: stage 2 (backlight floor 1/255, idle 5 Hz repaints paused)")
     }
 
+    private fun exitToAndroidLauncher() {
+        if (isFinishing || isDestroyed || box.currentState().hasActiveSession) return
+        mainHandler.removeCallbacks(deepSleepRunnable)
+        sleepStage = 0
+        setWindowBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
+        val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_HOME)
+        }
+        @Suppress("DEPRECATION")
+        val others = packageManager.queryIntentActivities(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+            .mapNotNull { it.activityInfo }
+            .filter { it.packageName != packageName }
+        val target = others.firstOrNull { it.packageName.contains("launcher", ignoreCase = true) }
+            ?: others.firstOrNull()
+        val launched = try {
+            if (target != null) {
+                val launch = Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_HOME)
+                    setClassName(target.packageName, target.name)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                }
+                startActivity(launch)
+            } else {
+                startActivity(
+                    Intent(android.provider.Settings.ACTION_SETTINGS).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                )
+            }
+            true
+        } catch (t: Throwable) {
+            Log.w(TAG, "exitToAndroidLauncher: failed to start fallback launcher", t)
+            false
+        }
+        if (launched) {
+            finish()
+        } else {
+            setWindowBrightness(repo.global().brightnessFloat())
+        }
+    }
+
     override fun onDestroy() {
         mainHandler.removeCallbacks(deepSleepRunnable)
         box.removeListener(boxListener)
-        if (labLazy.isInitialized()) try { lab.shutdown() } catch (_: Throwable) {}
+        labSupport.detach(if (::web.isInitialized) web else null)
         coordinator.shutdown()
         if (::web.isInitialized) {
             try {
                 web.removeJavascriptInterface("Stride")
+                web.webChromeClient = null
                 web.stopLoading()
-                web.loadUrl("about:blank")
                 (web.parent as? ViewGroup)?.removeView(web)
                 web.destroy()
             } catch (_: Throwable) {}
@@ -281,11 +290,8 @@ class MainActivity : Activity() {
             mainHandler.removeCallbacks(deepSleepRunnable)
             val was = sleepStage
             sleepStage = 0
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            window.attributes = window.attributes.apply {
-                screenBrightness = repo.global().brightnessFloat()
-            }
-            web.evaluateJavascript("window.STRIDE_OVERLAYS && window.STRIDE_OVERLAYS.wakeFromSleep()", null)
+            setWindowBrightness(repo.global().brightnessFloat())
+            web.evaluateJavascript("window.STRIDE_OVERLAYS && window.STRIDE_OVERLAYS.wakeFromSleep(true)", null)
             Log.i(TAG, "sleep: woken by hardware event from stage $was (dmk=${state.dmk}, mode=${state.mode})")
         } else if (sleepStage == 2) {
             // Pause 5 Hz idle WebView repaints during Stage 2 deep sleep
@@ -300,13 +306,10 @@ class MainActivity : Activity() {
 
     private fun applyBrightness() = runOnUiThread {
         if (isFinishing || isDestroyed || sleepStage > 0) return@runOnUiThread
-        window.attributes = window.attributes.apply {
-            screenBrightness = repo.global().brightnessFloat()
-        }
+        setWindowBrightness(repo.global().brightnessFloat())
     }
 
     private fun ensureScanPermission(): Boolean {
-        if (Build.VERSION.SDK_INT < 23) return true
         val perms = if (Build.VERSION.SDK_INT >= 31) {
             arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
         } else {

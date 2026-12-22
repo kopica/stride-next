@@ -64,15 +64,20 @@
   function lang() { return (global.STRIDE_I18N && global.STRIDE_I18N.lang) ? global.STRIDE_I18N.lang() : 'fr'; }
   function t(k) { var e = DICT[k]; return e ? (e[lang()] || e.fr) : k; }
   function tx(o) { return o ? (o[lang()] || o.fr || o.en || '') : ''; }
-  function esc(s) {
-    return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
-    });
+  function esc(s) { return global.STRIDE_I18N ? global.STRIDE_I18N.esc(s) : String(s == null ? '' : s); }
+  function tapEl(el, fn) {
+    if (global.STRIDE_TOUCH && typeof global.STRIDE_TOUCH.tap === 'function') global.STRIDE_TOUCH.tap(el, fn);
+    else el.onclick = fn;
   }
-  function S() { return global.Stride || {}; }
   function call(name) {
     var a = Array.prototype.slice.call(arguments, 1);
-    try { var f = S()[name]; return f ? f.apply(S(), a) : ''; } catch (e) { return ''; }
+    try {
+      var host = (global.StrideLab && typeof global.StrideLab[name] === 'function')
+        ? global.StrideLab
+        : (global.Stride || {});
+      var f = host[name];
+      return f ? f.apply(host, a) : '';
+    } catch (e) { return ''; }
   }
 
   /* ---------------- Data ---------------- */
@@ -119,7 +124,7 @@
 
   /* ---------------- DOM ---------------- */
   var CSS = [
-    '.lx-bar{position:absolute;top:0;left:0;width:100%;height:72px;z-index:110;display:none;align-items:center;padding:0 18px;box-sizing:border-box;background:#2a1450;border-bottom:3px solid #ff9d3c;color:#fff;font-family:"Helvetica Neue",Arial,sans-serif}',
+    '.lx-bar{position:absolute;top:0;left:0;width:100%;height:72px;z-index:210;display:none;align-items:center;padding:0 18px;box-sizing:border-box;background:#2a1450;border-bottom:3px solid #ff9d3c;color:#fff;font-family:"Helvetica Neue",Arial,sans-serif}',
     '.lx-bar.on{display:flex}',
     '.lx-chip{flex:none;padding:6px 12px;border-radius:12px;border:2px solid #ff9d3c;color:#ff9d3c;font-size:14px;letter-spacing:.12em;margin-right:16px;white-space:nowrap}',
     '.lx-say{flex:1;font-size:22px;line-height:1.15;overflow:hidden}',
@@ -165,7 +170,7 @@
     b.type = 'button';
     b.className = 'lx-b' + (cls ? ' ' + cls : '');
     b.textContent = label;
-    if (global.STRIDE && global.STRIDE.tap) global.STRIDE.tap(b, fn); else b.onclick = fn;
+    tapEl(b, fn);
     return b;
   }
 
@@ -211,7 +216,7 @@
     if (run.sc.requires && prereqFailed(run.sc.requires)) {
       var res = { live: 'skipped', user: 'auto', reason: 'requires ' + run.sc.requires, steps: [], vars: {}, title: tx(run.sc.title) };
       call('labEnd', run.sc.id, JSON.stringify(res));
-      run.results.push({ id: run.sc.id, title: tx(run.sc.title), live: 'skipped', user: 'auto' });
+      run.results.push({ id: run.sc.id, title: tx(run.sc.title), live: 'skipped', user: 'auto', reason: res.reason });
       nextScenario();
       return;
     }
@@ -379,8 +384,10 @@
     results.forEach(function (r) {
       var d = document.createElement('div');
       var cls = r.live === 'pass' ? 'lx-ok' : (r.live === 'fail' ? 'lx-ko' : 'lx-mid');
-      d.innerHTML = '<b>' + esc(r.id) + '</b> · ' + esc(r.title) + ' — <span class="' + cls + '">' + esc(t(r.live)) + '</span>' +
-        (r.user ? ' · ' + esc(t('user')) + ' : ' + esc(t(r.user === 'unsure' ? 'unsure' : r.user)) : '');
+      var liveTxt = (r.live === 'skipped' && r.reason) ? t('skippeddep') : t(r.live);
+      var hasAnswer = r.user === 'yes' || r.user === 'no' || r.user === 'unsure';
+      d.innerHTML = '<b>' + esc(r.id) + '</b> · ' + esc(r.title) + ' — <span class="' + cls + '">' + esc(liveTxt) + '</span>' +
+        (hasAnswer ? ' · ' + esc(t('user')) + ' : ' + esc(t(r.user)) : '');
       list.appendChild(d);
     });
     var pp = document.createElement('p');
@@ -478,7 +485,14 @@
         if (b === 'run') bar.appendChild(btn(t('run'), 'pri', doAction));
         if (b === 'failstep') bar.appendChild(btn(t('failstep'), 'warn', function () { if (run && run.step) settle('fail', 'no-reaction'); }));
         if (b === 'skip') bar.appendChild(btn(t('skip'), '', function () { if (run && run.step) settle('skip', 'user'); }));
-        if (b === 'skipsc') bar.appendChild(btn(t('skip'), '', function () { if (run && run.phase === 'prep') nextScenario(); }));
+        if (b === 'skipsc') bar.appendChild(btn(t('skip'), '', function () {
+          if (run && run.phase === 'prep' && run.sc) {
+            var res = { live: 'skipped', user: 'user', steps: [], vars: {}, title: tx(run.sc.title) };
+            call('labEnd', run.sc.id, JSON.stringify(res));
+            run.results.push({ id: run.sc.id, title: tx(run.sc.title), live: 'skipped', user: 'user' });
+            nextScenario();
+          }
+        }));
       });
       bar.appendChild(btn(t('abort'), 'warn', abort));
     }
@@ -521,11 +535,7 @@
     ensureDom();
     loadDefs(); loadBuild();
     if (!selected) { selected = {}; defs.forEach(function (d) { selected[d.id] = true; }); }
-    var b = build || {};
     box.innerHTML = '<div class="sx-sub">' + esc(t('sub')) + '</div>' +
-      '<div class="sx-group">' + esc(t('build')) + '</div>' +
-      '<div class="sx-row"><div><div class="sx-rl">commit ' + esc(b.commit || '?') + (b.dirty ? ' (+modifs)' : '') + '</div>' +
-      '<div class="sx-rd">engine ' + esc(b.engineHash || '?') + ' · v' + esc(b.version || '') + (b.debug ? ' · debug' : '') + '</div></div></div>' +
       '<div class="sx-group">' + esc(t('scen')) + '</div>';
     defs.forEach(function (d) {
       var row = document.createElement('div'); row.className = 'sx-row';
@@ -534,27 +544,17 @@
       var tg = document.createElement('button'); tg.type = 'button';
       tg.className = 'sx-btn' + (selected[d.id] ? ' on' : '');
       tg.textContent = selected[d.id] ? 'ON' : 'OFF';
-      global.STRIDE.tap(tg, function () { selected[d.id] = !selected[d.id]; renderSettings(box); });
+      tapEl(tg, function () { selected[d.id] = !selected[d.id]; renderSettings(box); });
       row.appendChild(left); row.appendChild(tg); box.appendChild(row);
     });
     var go = document.createElement('div'); go.className = 'sx-row';
     go.innerHTML = '<div class="sx-rl">' + esc(t('nav')) + '</div>';
     var gb = document.createElement('button'); gb.type = 'button'; gb.className = 'sx-btn pri';
     gb.textContent = t('launch');
-    global.STRIDE.tap(gb, function () {
+    tapEl(gb, function () {
       confirmStart(defs.filter(function (d) { return selected[d.id]; }).map(function (d) { return d.id; }));
     });
     go.appendChild(gb); box.appendChild(go);
-
-    var dg = document.createElement('div'); dg.className = 'sx-row';
-    var dl = document.createElement('div'); dl.innerHTML = '<div class="sx-rl">' + esc(t('diag')) + '</div><div class="sx-rd" id="lxDiag"></div>';
-    var db = document.createElement('button'); db.type = 'button'; db.className = 'sx-btn'; db.textContent = t('diagbtn');
-    global.STRIDE.tap(db, function () {
-      var pth = call('dumpFlightBox');
-      var el = document.getElementById('lxDiag');
-      if (el) el.textContent = pth ? t('diagdone') + pth : t('diagfail');
-    });
-    dg.appendChild(dl); dg.appendChild(db); box.appendChild(dg);
 
     var g = document.createElement('div'); g.className = 'sx-group'; g.textContent = t('reports'); box.appendChild(g);
     var reps = [];
@@ -589,9 +589,7 @@
     onState: onState,
     active: active,
     autostart: autostart,
-    renderSettings: renderSettings,
-    navLabel: function () { return t('nav'); },
-    _cond: cond
+    renderSettings: renderSettings
   };
 
   global.addEventListener('load', function () { setTimeout(autostart, 1500); });

@@ -1,7 +1,7 @@
 /* ===========================================================================
    STRIDE Next UI v2 — Configurable Heart Rate Zones Engine (`STRIDE_HR_ZONES`).
-   Mirrors `HeartRateZones.kt` (3, 4, or 5 zones; FOX / TANAKA / MANUAL maxHR;
-   PERCENT_MAX / KARVONEN_HRR / PERCENT_LTHR / MANUAL calculation methods).
+   Supports 3, 4, or 5 zones; FOX / TANAKA / MANUAL maxHR; PERCENT_MAX /
+   KARVONEN_HRR / PERCENT_LTHR / MANUAL calculation methods.
    Pure ES5 for Android 7.0 (Chromium 51).
    =========================================================================== */
 (function (global) {
@@ -37,12 +37,26 @@
 
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
+  function hexToRgba(hex, alpha) {
+    var h = String(hex || '').replace('#', '');
+    if (h.length === 3) h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2);
+    if (h.length !== 6) return 'rgba(255,159,10,' + alpha + ')';
+    var n = parseInt(h, 16);
+    if (isNaN(n)) return 'rgba(255,159,10,' + alpha + ')';
+    return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + alpha + ')';
+  }
+
   function isStrictlyIncreasing(arr) {
     if (!arr || !arr.length) return false;
-    for (var i = 0; i < arr.length - 1; i++) {
-      if (Number(arr[i]) >= Number(arr[i + 1])) return false;
+    var first = Number(arr[0]);
+    if (isNaN(first) || first < 40) return false;
+    var prev = first;
+    for (var i = 1; i < arr.length; i++) {
+      var cur = Number(arr[i]);
+      if (isNaN(cur) || prev >= cur) return false;
+      prev = cur;
     }
-    return Number(arr[0]) >= 40 && Number(arr[arr.length - 1]) <= 230;
+    return prev <= 230;
   }
 
   function normalizeConfig(profile) {
@@ -180,6 +194,7 @@
 
   global.STRIDE_HR_ZONES = {
     PRESETS: PRESETS,
+    hexToRgba: hexToRgba,
     isStrictlyIncreasing: isStrictlyIncreasing,
     normalizeConfig: normalizeConfig,
     effectiveMaxHr: effectiveMaxHr,
