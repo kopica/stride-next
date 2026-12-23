@@ -75,6 +75,9 @@ Requires JDK 17 and an Android SDK (`ANDROID_HOME` or `local.properties`).
 ```bash
 # Verify core.lock seal, run all JVM/Android unit tests, and assemble debug APK
 ./gradlew verifyCoreLock :engine:test :core-android:testDebugUnitTest :app:assembleDebug
+
+# Static UI check (ES5 JS, Chromium 51 CSS, FR/EN i18n parity, unused keys/classes)
+node tools/ui-check.js
 ```
 
 ### Physical Lab Runner & Offline Trace Analyzer
