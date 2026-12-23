@@ -14,44 +14,25 @@
 (function (global) {
   'use strict';
 
-  var host = null;
   var activeTab = 'hud';
   var hudBrowseIdx = 0;
   var hudBrowseInitialized = false;
   var targetProfileId = null;
-  var hrPoll = null;
   var hrAdvancedOpen = false;
   var lastBleSig = '';
   var bleTouchActive = false;
 
+  var shell = global.STRIDE_SETTINGS_SHELL.create({
+    id: 'v2PersonSettings',
+    prefix: 'ps',
+    onClose: function () {
+      bleTouchActive = false;
+      STRIDE_BRIDGE.hrStopScan();
+    }
+  });
+
   function t(k, vars) { return global.STRIDE_I18N.t(k, vars); }
   function esc(s) { return global.STRIDE_I18N.esc(s); }
-
-  function ensureDom() {
-    if (host) return;
-    host = document.createElement('div');
-    host.className = 'sx-root';
-    host.id = 'v2PersonSettings';
-    host.innerHTML =
-      '<div class="sx-top">' +
-        '<div class="sx-title" id="psTitle"></div>' +
-        '<button type="button" class="sx-btn pri" id="psClose"></button>' +
-      '</div>' +
-      '<div class="sx-body">' +
-        '<div class="sx-nav" id="psNav"></div>' +
-        '<div class="sx-main" id="psMain"></div>' +
-      '</div>';
-    document.body.appendChild(host);
-    STRIDE_TOUCH.tap(document.getElementById('psClose'), function () { close(false); });
-  }
-
-  function stopPolls() {
-    if (hrPoll) {
-      clearInterval(hrPoll);
-      hrPoll = null;
-    }
-    bleTouchActive = false;
-  }
 
   function currentProfile() {
     var st = (global.STRIDE_APP && global.STRIDE_APP.getState)
@@ -80,8 +61,7 @@
   }
 
   function renderNav(profile) {
-    document.getElementById('psTitle').textContent = t('ps_title', { name: displayName(profile) });
-    document.getElementById('psClose').textContent = t('btn_close');
+    shell.setHeader(t('ps_title', { name: displayName(profile) }), t('btn_close'));
     var tabs = [
       ['hud',     t('ps_tab_hud')],
       ['profile', t('ps_tab_profile')],
@@ -89,24 +69,13 @@
       ['hr',      t('ps_tab_hr')],
       ['workout', t('ps_tab_workout')]
     ];
-    var nav = document.getElementById('psNav');
-    nav.innerHTML = '';
-    for (var i = 0; i < tabs.length; i++) {
-      (function (pair) {
-        var b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'sx-tab' + (activeTab === pair[0] ? ' on' : '');
-        b.textContent = pair[1];
-        STRIDE_TOUCH.tap(b, function () {
-          if (pair[0] === 'hud' && activeTab !== 'hud') {
-            hudBrowseInitialized = false;
-          }
-          activeTab = pair[0];
-          render();
-        });
-        nav.appendChild(b);
-      })(tabs[i]);
-    }
+    shell.renderNav(tabs, activeTab, function (tabId) {
+      if (tabId === 'hud' && activeTab !== 'hud') {
+        hudBrowseInitialized = false;
+      }
+      activeTab = tabId;
+      render();
+    });
   }
 
   function availableHuds() {
@@ -657,13 +626,14 @@
   }
 
   function render() {
-    ensureDom();
-    stopPolls();
+    shell.ensureDom();
+    shell.stopPoll();
+    bleTouchActive = false;
     var p = currentProfile();
     if (!p) { close(false); return; }
     STRIDE_I18N.setLang(p.language || 'fr');
     renderNav(p);
-    var box = document.getElementById('psMain');
+    var box = shell.mainEl();
     var prevScroll = (box && box.getAttribute('data-tab') === activeTab) ? box.scrollTop : 0;
     if (box) box.setAttribute('data-tab', activeTab);
 
@@ -677,8 +647,8 @@
       else if (activeTab === 'units') renderUnits(box, p);
       else if (activeTab === 'hr') {
         renderHr(box, p);
-        hrPoll = setInterval(function () {
-          if (host && host.classList.contains('open') && activeTab === 'hr') {
+        shell.setPoll(function () {
+          if (shell.isOpen() && activeTab === 'hr') {
             var fresh = currentProfile();
             var bleBox = document.getElementById('psHrBleBox');
             if (fresh && bleBox) renderHrBleSection(bleBox, fresh, false);
@@ -692,7 +662,6 @@
   }
 
   function open(profileId, tab) {
-    ensureDom();
     targetProfileId = profileId;
     var nextTab = tab || 'hud';
     if (nextTab === 'display') nextTab = 'hud';
@@ -700,16 +669,12 @@
     hudBrowseInitialized = false;
     hrAdvancedOpen = false;
     lastBleSig = '';
-    host.classList.add('open');
+    shell.open();
     render();
   }
 
   function close(silent) {
-    stopPolls();
-    if (!host || !host.classList.contains('open')) return;
-    STRIDE_BRIDGE.hrStopScan();
-    host.classList.remove('open');
-    if (!silent && global.STRIDE_APP) global.STRIDE_APP.refresh();
+    shell.close(silent);
   }
 
   global.STRIDE_PERSON_SETTINGS = {

@@ -8,34 +8,18 @@
 (function (global) {
   'use strict';
 
-  var host = null;
   var activeTab = 'people';
-  var devPoll = null;
+
+  var shell = global.STRIDE_SETTINGS_SHELL.create({
+    id: 'v2GlobalSettings',
+    prefix: 'gs',
+    onClose: function () {
+      if (global.STRIDE_KEYBOARD) global.STRIDE_KEYBOARD.close();
+    }
+  });
 
   function t(k, vars) { return global.STRIDE_I18N.t(k, vars); }
   function esc(s) { return global.STRIDE_I18N.esc(s); }
-
-  function ensureDom() {
-    if (host) return;
-    host = document.createElement('div');
-    host.className = 'sx-root';
-    host.id = 'v2GlobalSettings';
-    host.innerHTML =
-      '<div class="sx-top">' +
-        '<div class="sx-title" id="gsTitle"></div>' +
-        '<button type="button" class="sx-btn pri" id="gsClose"></button>' +
-      '</div>' +
-      '<div class="sx-body">' +
-        '<div class="sx-nav" id="gsNav"></div>' +
-        '<div class="sx-main" id="gsMain"></div>' +
-      '</div>';
-    document.body.appendChild(host);
-    STRIDE_TOUCH.tap(document.getElementById('gsClose'), function () { close(false); });
-  }
-
-  function stopPolls() {
-    if (devPoll) { clearInterval(devPoll); devPoll = null; }
-  }
 
   function applyGlobalPatch(patch) {
     var st = STRIDE_BRIDGE.saveGlobal(patch);
@@ -44,35 +28,23 @@
   }
 
   function renderNav() {
-    document.getElementById('gsTitle').textContent = t('gs_title');
-    document.getElementById('gsClose').textContent = t('btn_close');
+    shell.setHeader(t('gs_title'), t('btn_close'));
     var tabs = [
       ['people', t('gs_tab_people')],
       ['common', t('gs_tab_common')],
       ['dev',    t('gs_tab_dev')]
     ];
-    var nav = document.getElementById('gsNav');
-    nav.innerHTML = '';
-    for (var i = 0; i < tabs.length; i++) {
-      (function (pair) {
-        var b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'sx-tab' + (activeTab === pair[0] ? ' on' : '');
-        b.textContent = pair[1];
-        STRIDE_TOUCH.tap(b, function () {
-          activeTab = pair[0];
-          render();
-        });
-        nav.appendChild(b);
-      })(tabs[i]);
-    }
-
-    var quitNavBtn = document.createElement('button');
-    quitNavBtn.type = 'button';
-    quitNavBtn.className = 'sx-tab sx-nav-quit';
-    quitNavBtn.textContent = '\u23fb  ' + t('btn_quit');
-    STRIDE_TOUCH.tap(quitNavBtn, function () { STRIDE_BRIDGE.quitApp(); });
-    nav.appendChild(quitNavBtn);
+    shell.renderNav(tabs, activeTab, function (tabId) {
+      activeTab = tabId;
+      render();
+    }, function (nav) {
+      var quitNavBtn = document.createElement('button');
+      quitNavBtn.type = 'button';
+      quitNavBtn.className = 'sx-tab sx-nav-quit';
+      quitNavBtn.textContent = '\u23fb  ' + t('btn_quit');
+      STRIDE_TOUCH.tap(quitNavBtn, function () { STRIDE_BRIDGE.quitApp(); });
+      nav.appendChild(quitNavBtn);
+    });
   }
 
   // ---- Tab 1: People (Add / Rename / Remove / Guest) ----------------------
@@ -269,8 +241,8 @@
 
     var grid = document.getElementById('devInspectorGrid');
     fillInspectorGrid(grid);
-    devPoll = setInterval(function () {
-      if (host && host.classList.contains('open') && activeTab === 'dev') {
+    shell.setPoll(function () {
+      if (shell.isOpen() && activeTab === 'dev') {
         fillInspectorGrid(document.getElementById('devInspectorGrid'));
       }
     }, 1000);
@@ -304,10 +276,10 @@
   }
 
   function render() {
-    ensureDom();
-    stopPolls();
+    shell.ensureDom();
+    shell.stopPoll();
     renderNav();
-    var box = document.getElementById('gsMain');
+    var box = shell.mainEl();
     var state = (global.STRIDE_APP && global.STRIDE_APP.getState)
       ? global.STRIDE_APP.getState()
       : STRIDE_BRIDGE.getAppState();
@@ -318,18 +290,13 @@
   }
 
   function open(tab) {
-    ensureDom();
     activeTab = tab || 'people';
-    host.classList.add('open');
+    shell.open();
     render();
   }
 
   function close(silent) {
-    stopPolls();
-    if (global.STRIDE_KEYBOARD) global.STRIDE_KEYBOARD.close();
-    if (!host || !host.classList.contains('open')) return;
-    host.classList.remove('open');
-    if (!silent && global.STRIDE_APP) global.STRIDE_APP.refresh();
+    shell.close(silent);
   }
 
   function openAddPerson() {
@@ -347,7 +314,7 @@
       onSubmit: function (name, color) {
         var res = STRIDE_BRIDGE.createProfile(name, color);
         if (!res || !res.ok) return t('gs_name_error');
-        var isOpen = !!(host && host.classList.contains('open'));
+        var isOpen = shell.isOpen();
         if (global.STRIDE_APP) global.STRIDE_APP.syncState(res.state, isOpen);
         if (isOpen) render();
         return null;
