@@ -289,82 +289,6 @@
     }
   }
 
-  function smoothSegmentBuckets(rawSeg, winMs) {
-    if (!rawSeg || !rawSeg.length) return [];
-    if (rawSeg.length === 1) return [{ ts: rawSeg[0].ts, bpm: rawSeg[0].bpm }];
-    var bucketMs = Math.max(6000, Math.round(winMs / 60));
-    var buckets = [];
-    var curIdx = -1;
-    var sumTs = 0;
-    var sumBpm = 0;
-    var cnt = 0;
-    var t0 = rawSeg[0].ts;
-
-    for (var i = 0; i < rawSeg.length; i++) {
-      var smp = rawSeg[i];
-      var bi = Math.floor((smp.ts - t0) / bucketMs);
-      if (bi !== curIdx) {
-        if (cnt > 0) buckets.push({ ts: sumTs / cnt, bpm: sumBpm / cnt });
-        curIdx = bi;
-        sumTs = smp.ts;
-        sumBpm = smp.bpm;
-        cnt = 1;
-      } else {
-        sumTs += smp.ts;
-        sumBpm += smp.bpm;
-        cnt++;
-      }
-    }
-    if (cnt > 0) buckets.push({ ts: sumTs / cnt, bpm: sumBpm / cnt });
-
-    var m = buckets.length;
-    buckets[0].ts = rawSeg[0].ts;
-    buckets[m - 1].ts = rawSeg[rawSeg.length - 1].ts;
-
-    if (m >= 3) {
-      var vals = new Array(m);
-      for (var vi = 0; vi < m; vi++) vals[vi] = buckets[vi].bpm;
-      for (var pass = 0; pass < 4; pass++) {
-        var next = new Array(m);
-        next[0] = 0.75 * vals[0] + 0.25 * vals[1];
-        for (var j = 1; j < m - 1; j++) {
-          next[j] = 0.25 * vals[j - 1] + 0.5 * vals[j] + 0.25 * vals[j + 1];
-        }
-        next[m - 1] = 0.30 * vals[m - 2] + 0.70 * vals[m - 1];
-        vals = next;
-      }
-      for (var vo = 0; vo < m; vo++) buckets[vo].bpm = vals[vo];
-    }
-    return buckets;
-  }
-
-  function buildSmoothSubpath(pts) {
-    if (!pts.length) return '';
-    if (pts.length === 1) {
-      var p = pts[0];
-      return 'M' + Math.max(0, p.x - 2).toFixed(1) + ',' + p.y.toFixed(1) +
-        ' L' + p.x.toFixed(1) + ',' + (p.y + 0.06).toFixed(2);
-    }
-    var minY = pts[0].y;
-    var maxY = pts[0].y;
-    for (var k = 1; k < pts.length; k++) {
-      if (pts[k].y < minY) minY = pts[k].y;
-      if (pts[k].y > maxY) maxY = pts[k].y;
-    }
-    var y0 = (maxY - minY < 0.05) ? (pts[0].y + 0.06) : pts[0].y;
-    var d = 'M' + pts[0].x.toFixed(1) + ',' + y0.toFixed(2);
-    if (pts.length === 2) {
-      return d + ' L' + pts[1].x.toFixed(1) + ',' + pts[1].y.toFixed(1);
-    }
-    for (var j = 1; j < pts.length - 1; j++) {
-      var mx = (pts[j].x + pts[j + 1].x) * 0.5;
-      var my = (pts[j].y + pts[j + 1].y) * 0.5;
-      d += ' Q' + pts[j].x.toFixed(1) + ',' + pts[j].y.toFixed(1) + ' ' + mx.toFixed(1) + ',' + my.toFixed(1);
-    }
-    var lastPt = pts[pts.length - 1];
-    return d + ' L' + lastPt.x.toFixed(1) + ',' + lastPt.y.toFixed(1);
-  }
-
   function updateHrZoneChart(samples, nowTs) {
     if (!els || !els.hcLine) return;
     var winInfo = resolveHcWindow(samples, nowTs);
@@ -431,7 +355,7 @@
 
     var dParts = [];
     for (var sIdx = 0; sIdx < rawSegments.length; sIdx++) {
-      var smoothed = smoothSegmentBuckets(rawSegments[sIdx], winMs);
+      var smoothed = STRIDE_HUD_COMMON.smoothHrSeries(rawSegments[sIdx], 'bpm', { tauSec: 4.0, medianWindow: 5, maxPoints: 110 });
       var pts = [];
       for (var pIdx = 0; pIdx < smoothed.length; pIdx++) {
         var b = smoothed[pIdx];
@@ -440,10 +364,10 @@
         if (ageMs > winMs) ageMs = winMs;
         pts.push({
           x: W - (ageMs / winMs) * W,
-          y: hrChartY(b.bpm, H)
+          y: hrChartY(b.v, H)
         });
       }
-      dParts.push(buildSmoothSubpath(pts));
+      dParts.push(STRIDE_HUD_COMMON.buildTrendPath(pts));
     }
     var d = dParts.join(' ');
     els.hcGlow.setAttribute('d', d);
@@ -744,7 +668,7 @@
     }
 
     if (centerMode === 'hr_chart') {
-      syncHrElevatorDom(rawPulseBpm, hasHr);
+      syncHrElevatorDom((hr.displayBpm || rawPulseBpm), hasHr);
       var rangeCol = (hasHr && zDef) ? zDef.color : '';
       for (var ri = 0; ri < cache.hcRangeBtns.length; ri++) {
         var rBtn = cache.hcRangeBtns[ri];

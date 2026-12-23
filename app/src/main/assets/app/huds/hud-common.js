@@ -132,9 +132,12 @@
   }
 
   /**
-   * Shared HR Zone tracker for ALL workout HUDs (Track, Pacer, future plugins).
-   * - 5 s optical watch smoothing for zone resolution, 3 s smoothing for display BPM
-   * - +/-2 bpm hysteresis + 3 s dwell anti-flicker (first reading or post-dropout >8 s locks immediately)
+   * Shared HR Zone tracker for ALL workout HUDs (Track, Pacer, Studio, future plugins).
+   * - Median-5 glitch rejection eliminates isolated optical-watch spikes (zero lag on real climbs)
+   * - Dual EMA (tau 4 s fast / tau 18 s slow) distinguishes flat noise (110 <-> 112) from a real trend
+   *   * Flat regime (|delta| < 2 bpm): strict +/-2 bpm hysteresis + 4 s dwell (no zone flapping)
+   *   * Trend regime (|delta| >= 2 bpm in crossing direction): +/-1 bpm hysteresis + 1.5 s dwell
+   * - Display BPM uses fast EMA (tau 2 s) for responsive yet steady readout
    * - Accumulates per-zone seconds & registers `window.STRIDE_HR_SNAPSHOT` for session history
    */
   function createHrTracker(profile) {
@@ -145,13 +148,26 @@
     var lang = (profile && profile.language === 'en') ? 'en' : 'fr';
     var zones = HZ.zonesFor(cfg, lang);
 
-    var HR_SMOOTH_ZONE_MS = 5000;
-    var HR_SMOOTH_DISP_MS = 3000;
+    var HR_MEDIAN_N = 5;
+    var HR_RAW_SAMPLE_GAP_MS = 900;
     var HR_DROPOUT_RESET_MS = 8000;
-    var ZONE_HYST_BPM = 2;
-    var ZONE_DWELL_MS = 3000;
+    var TAU_DISP_S = 2.0;
+    var TAU_FAST_S = 4.0;
+    var TAU_SLOW_S = 18.0;
+    var TREND_THRESH_BPM = 2.0;
+    var ZONE_HYST_FLAT = 2.0;
+    var ZONE_HYST_TREND = 1.0;
+    var ZONE_DWELL_FLAT_MS = 4000;
+    var ZONE_DWELL_TREND_MS = 1500;
 
-    var smoothWindow = [];
+    var rawBuf = [];
+    var lastRawBpm = 0;
+    var lastRawPushAt = 0;
+    var emaDisp = 0;
+    var emaFast = 0;
+    var emaSlow = 0;
+    var lastEmaAt = 0;
+
     var zoneSecs = [0, 0, 0, 0, 0];
     var stableZoneIdx = -1;
     var pendingZoneIdx = -1;
@@ -159,26 +175,47 @@
     var lastTickAt = 0;
     var lastHrAt = 0;
 
-    function pushSample(now, bpm) {
-      if (bpm > 0) smoothWindow.push({ ts: now, bpm: bpm });
-      var cutoff = now - HR_SMOOTH_ZONE_MS;
-      while (smoothWindow.length && smoothWindow[0].ts < cutoff) smoothWindow.shift();
+    function resetFilter() {
+      rawBuf = [];
+      lastRawBpm = 0;
+      lastRawPushAt = 0;
+      emaDisp = 0;
+      emaFast = 0;
+      emaSlow = 0;
+      lastEmaAt = 0;
+      stableZoneIdx = -1;
+      pendingZoneIdx = -1;
+      pendingZoneSince = 0;
     }
 
-    function avgWindow(now, windowMs, fallback) {
-      if (!smoothWindow.length) return fallback;
-      var cutoff = now - windowMs;
-      var sum = 0;
-      var cnt = 0;
-      for (var i = smoothWindow.length - 1; i >= 0; i--) {
-        if (smoothWindow[i].ts < cutoff) break;
-        sum += smoothWindow[i].bpm;
-        cnt++;
+    function medianOf(buf) {
+      var n = buf.length;
+      if (!n) return 0;
+      var vals = new Array(n);
+      for (var i = 0; i < n; i++) vals[i] = buf[i].bpm;
+      vals.sort(function (a, b) { return a - b; });
+      var mid = Math.floor(n / 2);
+      if (n % 2 === 1) return vals[mid];
+      return (vals[mid - 1] + vals[mid]) * 0.5;
+    }
+
+    function emaStep(prev, x, dtSec, tauSec) {
+      var a = 1 - Math.exp(-dtSec / tauSec);
+      return prev + a * (x - prev);
+    }
+
+    function pushRawSample(now, bpm) {
+      var cutoff = now - HR_DROPOUT_RESET_MS;
+      while (rawBuf.length && rawBuf[0].ts < cutoff) rawBuf.shift();
+      if (!rawBuf.length || bpm !== lastRawBpm || (now - lastRawPushAt) >= HR_RAW_SAMPLE_GAP_MS) {
+        rawBuf.push({ ts: now, bpm: bpm });
+        lastRawBpm = bpm;
+        lastRawPushAt = now;
+        while (rawBuf.length > HR_MEDIAN_N) rawBuf.shift();
       }
-      return cnt > 0 ? (sum / cnt) : fallback;
     }
 
-    function stabilizeZone(now, smoothBpm) {
+    function stabilizeZone(now, smoothBpm, trendDelta) {
       if (!smoothBpm || smoothBpm <= 0 || !zones.length) return -1;
       var maxIdx = zones.length - 1;
       if (stableZoneIdx < 0 || stableZoneIdx > maxIdx) {
@@ -188,16 +225,21 @@
         return stableZoneIdx;
       }
       var cand = stableZoneIdx;
-      while (cand < maxIdx && smoothBpm >= bounds[cand] + ZONE_HYST_BPM) cand++;
-      while (cand > 0 && smoothBpm < bounds[cand - 1] - ZONE_HYST_BPM) cand--;
+      var upHyst = (trendDelta >= TREND_THRESH_BPM) ? ZONE_HYST_TREND : ZONE_HYST_FLAT;
+      var dnHyst = (trendDelta <= -TREND_THRESH_BPM) ? ZONE_HYST_TREND : ZONE_HYST_FLAT;
+      while (cand < maxIdx && smoothBpm >= bounds[cand] + upHyst) cand++;
+      while (cand > 0 && smoothBpm < bounds[cand - 1] - dnHyst) cand--;
       if (cand === stableZoneIdx) {
         pendingZoneIdx = -1;
         pendingZoneSince = 0;
       } else {
+        var inTrendDir = (cand > stableZoneIdx && trendDelta >= TREND_THRESH_BPM) ||
+                         (cand < stableZoneIdx && trendDelta <= -TREND_THRESH_BPM);
+        var dwellMs = inTrendDir ? ZONE_DWELL_TREND_MS : ZONE_DWELL_FLAT_MS;
         if (pendingZoneIdx !== cand) {
           pendingZoneIdx = cand;
           pendingZoneSince = now;
-        } else if (now - pendingZoneSince >= ZONE_DWELL_MS) {
+        } else if (now - pendingZoneSince >= dwellMs) {
           stableZoneIdx = cand;
           pendingZoneIdx = -1;
           pendingZoneSince = 0;
@@ -225,28 +267,41 @@
       zoneSecs: zoneSecs,
       update: function (now, s) {
         var hasHr = s.pulseBpm > 0;
+        var cleanBpm = 0;
         var smoothZoneBpm = 0;
         var displayBpm = 0;
+        var trendDelta = 0;
         var zIdx = -1;
 
         if (hasHr) {
           if (lastHrAt > 0 && (now - lastHrAt) > HR_DROPOUT_RESET_MS) {
-            smoothWindow = [];
-            stableZoneIdx = -1;
-            pendingZoneIdx = -1;
-            pendingZoneSince = 0;
+            resetFilter();
           }
           lastHrAt = now;
-          pushSample(now, s.pulseBpm);
-          smoothZoneBpm = avgWindow(now, HR_SMOOTH_ZONE_MS, s.pulseBpm);
-          displayBpm = Math.round(avgWindow(now, HR_SMOOTH_DISP_MS, s.pulseBpm));
-          zIdx = stabilizeZone(now, smoothZoneBpm);
+          pushRawSample(now, s.pulseBpm);
+          cleanBpm = medianOf(rawBuf);
+          if (lastEmaAt === 0) {
+            emaDisp = cleanBpm;
+            emaFast = cleanBpm;
+            emaSlow = cleanBpm;
+          } else {
+            var dtEma = (now - lastEmaAt) / 1000;
+            if (dtEma < 0.05) dtEma = 0.05;
+            if (dtEma > 2.0) dtEma = 2.0;
+            emaDisp = emaStep(emaDisp, cleanBpm, dtEma, TAU_DISP_S);
+            emaFast = emaStep(emaFast, cleanBpm, dtEma, TAU_FAST_S);
+            emaSlow = emaStep(emaSlow, cleanBpm, dtEma, TAU_SLOW_S);
+          }
+          lastEmaAt = now;
+          trendDelta = emaFast - emaSlow;
+          smoothZoneBpm = emaFast;
+          displayBpm = Math.round(emaDisp);
+          zIdx = stabilizeZone(now, smoothZoneBpm, trendDelta);
         } else {
           pendingZoneIdx = -1;
           pendingZoneSince = 0;
           if (lastHrAt > 0 && (now - lastHrAt) > HR_DROPOUT_RESET_MS) {
-            smoothWindow = [];
-            stableZoneIdx = -1;
+            resetFilter();
           }
         }
 
@@ -260,7 +315,11 @@
 
         return {
           hasHr: hasHr,
+          cleanBpm: cleanBpm,
           smoothZoneBpm: smoothZoneBpm,
+          emaFast: emaFast,
+          emaSlow: emaSlow,
+          trendDelta: trendDelta,
           displayBpm: displayBpm,
           zIdx: zIdx,
           zoneDef: (hasHr && zIdx >= 0) ? zones[zIdx] : null
@@ -270,11 +329,203 @@
         if (global.STRIDE_HR_SNAPSHOT === snapshotFn) {
           global.STRIDE_HR_SNAPSHOT = null;
         }
-        smoothWindow = [];
-        stableZoneIdx = -1;
-        pendingZoneIdx = -1;
+        resetFilter();
       }
     };
+  }
+
+  /**
+   * Shared HR curve smoothing for ALL HUDs (Studio, Track, future plugins).
+   * Zoom-independent (identical responsiveness on 10m / 30m / All):
+   * 1) Sliding median filter (default 5 pts; 3 pts near edges) kills watch glitches
+   * 2) Zero-phase forward+backward EMA (default tau 4.0 s) preserves 30 s excursions
+   * 3) LTTB downsampling (default maxPoints 110) retains true peaks & valleys
+   * Returns `[{ ts, v }]`.
+   */
+  function smoothHrSeries(rawSeg, prop, opts) {
+    if (!rawSeg || !rawSeg.length) return [];
+    prop = prop || 'bpm';
+    opts = opts || {};
+    var tauSec = (opts.tauSec != null && opts.tauSec > 0) ? Number(opts.tauSec) : 4.0;
+    var medWin = (opts.medianWindow != null && opts.medianWindow >= 3) ? Math.round(Number(opts.medianWindow)) : 5;
+    if (medWin % 2 === 0) medWin++;
+    var maxPoints = (opts.maxPoints != null && opts.maxPoints >= 10) ? Math.round(Number(opts.maxPoints)) : 110;
+    var n = rawSeg.length;
+
+    if (n === 1) return [{ ts: rawSeg[0].ts, v: Number(rawSeg[0][prop]) || 0 }];
+
+    var tsArr = new Array(n);
+    var rawVals = new Array(n);
+    for (var i = 0; i < n; i++) {
+      tsArr[i] = rawSeg[i].ts;
+      rawVals[i] = Number(rawSeg[i][prop]) || 0;
+    }
+
+    // Pass 1: sliding median filter (5 pts interior, 3 pts at borders)
+    var med = new Array(n);
+    var half = Math.floor(medWin / 2);
+    for (var mi = 0; mi < n; mi++) {
+      var lo = mi;
+      var hi = mi;
+      if (n >= medWin && mi >= half && mi <= n - 1 - half) {
+        lo = mi - half;
+        hi = mi + half;
+      } else if (n >= 3) {
+        lo = (mi === 0) ? 0 : ((mi === n - 1) ? n - 3 : mi - 1);
+        hi = lo + 2;
+      } else {
+        med[mi] = rawVals[mi];
+        continue;
+      }
+      var tmp = [];
+      for (var k = lo; k <= hi; k++) tmp.push(rawVals[k]);
+      tmp.sort(function (a, b) { return a - b; });
+      med[mi] = tmp[Math.floor(tmp.length / 2)];
+    }
+
+    // Pass 2: zero-phase forward + backward EMA with fixed time constant (s)
+    var fwd = new Array(n);
+    fwd[0] = med[0];
+    for (var fi = 1; fi < n; fi++) {
+      var fDt = (tsArr[fi] - tsArr[fi - 1]) / 1000;
+      if (fDt < 0.2) fDt = 0.2;
+      if (fDt > 10.0) fDt = 10.0;
+      var fA = 1 - Math.exp(-fDt / tauSec);
+      fwd[fi] = fwd[fi - 1] + fA * (med[fi] - fwd[fi - 1]);
+    }
+    var outVals = new Array(n);
+    outVals[n - 1] = fwd[n - 1];
+    for (var bi = n - 2; bi >= 0; bi--) {
+      var bDt = (tsArr[bi + 1] - tsArr[bi]) / 1000;
+      if (bDt < 0.2) bDt = 0.2;
+      if (bDt > 10.0) bDt = 10.0;
+      var bA = 1 - Math.exp(-bDt / tauSec);
+      outVals[bi] = outVals[bi + 1] + bA * (fwd[bi] - outVals[bi + 1]);
+    }
+
+    var pts = new Array(n);
+    for (var pi = 0; pi < n; pi++) {
+      pts[pi] = { ts: tsArr[pi], v: outVals[pi] };
+    }
+
+    // Pass 3: Largest-Triangle-Three-Buckets (LTTB) downsampling
+    if (n <= maxPoints) return pts;
+    var sampled = [{ ts: pts[0].ts, v: pts[0].v }];
+    var bucketSize = (n - 2) / (maxPoints - 2);
+    var aIdx = 0;
+    for (var si = 0; si < maxPoints - 2; si++) {
+      var avgRangeStart = Math.floor((si + 1) * bucketSize) + 1;
+      var avgRangeEnd = Math.floor((si + 2) * bucketSize) + 1;
+      if (avgRangeEnd >= n) avgRangeEnd = n;
+      var avgTs = 0;
+      var avgV = 0;
+      var avgLen = avgRangeEnd - avgRangeStart;
+      for (var ai = avgRangeStart; ai < avgRangeEnd; ai++) {
+        avgTs += pts[ai].ts;
+        avgV += pts[ai].v;
+      }
+      if (avgLen > 0) {
+        avgTs /= avgLen;
+        avgV /= avgLen;
+      }
+
+      var rangeOffs = Math.floor(si * bucketSize) + 1;
+      var rangeTo = Math.floor((si + 1) * bucketSize) + 1;
+      if (rangeTo >= n - 1) rangeTo = n - 1;
+      var pATs = pts[aIdx].ts;
+      var pAV = pts[aIdx].v;
+      var maxArea = -1;
+      var nextA = rangeOffs;
+      for (var ri = rangeOffs; ri < rangeTo; ri++) {
+        var area = Math.abs(
+          (pATs - avgTs) * (pts[ri].v - pAV) -
+          (pATs - pts[ri].ts) * (avgV - pAV)
+        ) * 0.5;
+        if (area > maxArea) {
+          maxArea = area;
+          nextA = ri;
+        }
+      }
+      sampled.push(pts[nextA]);
+      aIdx = nextA;
+    }
+    sampled.push(pts[n - 1]);
+    return sampled;
+  }
+
+  /**
+   * Monotone cubic Hermite spline (Fritsch-Carlson) through exact `(x, y)` points.
+   * Zero peak flattening and zero overshoot on flat plateaus or zone boundaries.
+   */
+  function buildTrendPath(pts) {
+    if (!pts || !pts.length) return '';
+    var n = pts.length;
+    if (n === 1) {
+      var p = pts[0];
+      return 'M' + Math.max(0, p.x - 2).toFixed(1) + ',' + p.y.toFixed(1) +
+        ' L' + p.x.toFixed(1) + ',' + (p.y + 0.06).toFixed(2);
+    }
+    var minY = pts[0].y;
+    var maxY = pts[0].y;
+    for (var k = 1; k < n; k++) {
+      if (pts[k].y < minY) minY = pts[k].y;
+      if (pts[k].y > maxY) maxY = pts[k].y;
+    }
+    var y0 = (maxY - minY < 0.05) ? (pts[0].y + 0.06) : pts[0].y;
+    if (n === 2) {
+      return 'M' + pts[0].x.toFixed(1) + ',' + y0.toFixed(2) +
+        ' L' + pts[1].x.toFixed(1) + ',' + pts[1].y.toFixed(1);
+    }
+
+    var dxs = new Array(n - 1);
+    var dys = new Array(n - 1);
+    var deltas = new Array(n - 1);
+    for (var i = 0; i < n - 1; i++) {
+      dxs[i] = pts[i + 1].x - pts[i].x;
+      dys[i] = pts[i + 1].y - pts[i].y;
+      deltas[i] = (dxs[i] > 1e-6) ? (dys[i] / dxs[i]) : 0;
+    }
+
+    var m = new Array(n);
+    m[0] = deltas[0];
+    m[n - 1] = deltas[n - 2];
+    for (var j = 1; j < n - 1; j++) {
+      if (deltas[j - 1] * deltas[j] <= 0) m[j] = 0;
+      else m[j] = (deltas[j - 1] + deltas[j]) * 0.5;
+    }
+
+    for (var s = 0; s < n - 1; s++) {
+      if (Math.abs(deltas[s]) < 1e-9) {
+        m[s] = 0;
+        m[s + 1] = 0;
+      } else {
+        var alpha = m[s] / deltas[s];
+        var beta = m[s + 1] / deltas[s];
+        var h = alpha * alpha + beta * beta;
+        if (h > 9) {
+          var tau = 3 / Math.sqrt(h);
+          m[s] = tau * alpha * deltas[s];
+          m[s + 1] = tau * beta * deltas[s];
+        }
+      }
+    }
+
+    var d = 'M' + pts[0].x.toFixed(1) + ',' + y0.toFixed(2);
+    for (var c = 0; c < n - 1; c++) {
+      var dx = dxs[c];
+      if (dx <= 1e-6) {
+        d += ' L' + pts[c + 1].x.toFixed(1) + ',' + pts[c + 1].y.toFixed(1);
+        continue;
+      }
+      var cp1x = pts[c].x + dx / 3;
+      var cp1y = pts[c].y + (m[c] * dx) / 3;
+      var cp2x = pts[c + 1].x - dx / 3;
+      var cp2y = pts[c + 1].y - (m[c + 1] * dx) / 3;
+      d += ' C' + cp1x.toFixed(1) + ',' + cp1y.toFixed(1) +
+           ' ' + cp2x.toFixed(1) + ',' + cp2y.toFixed(1) +
+           ' ' + pts[c + 1].x.toFixed(1) + ',' + pts[c + 1].y.toFixed(1);
+    }
+    return d;
   }
 
   /**
@@ -430,6 +681,8 @@
     updateFan: updateFan,
     bindControls: bindControls,
     createHrTracker: createHrTracker,
+    smoothHrSeries: smoothHrSeries,
+    buildTrendPath: buildTrendPath,
     attachOverlays: attachOverlays,
     buildSpeedPresets: buildSpeedPresets,
     highlightPreset: highlightPreset

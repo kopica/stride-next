@@ -4,8 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
   <title>STRIDE Next</title>
-  <link rel="stylesheet" href="shell/shell.css">
-  <link rel="stylesheet" href="huds/huds.css">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <script>
+    (function () {
+      var q = (location.protocol === 'http:' || location.protocol === 'https:') ? ('?_=' + Date.now()) : '';
+      window.__STRIDE_Q = q;
+      document.write('<link rel="stylesheet" href="shell/shell.css' + q + '">');
+      document.write('<link rel="stylesheet" href="huds/huds.css' + q + '">');
+    })();
+  </script>
 </head>
 <body>
   <div id="screenHome" class="v2-screen"></div>
@@ -13,33 +22,39 @@
   <div id="screenWorkout" class="v2-screen"></div>
   <div id="screenSummary" class="v2-screen"></div>
 
-  <!-- Core ES5 foundation (Step 2) -->
-  <script src="core/lang-fr.js"></script>
-  <script src="core/lang-en.js"></script>
-  <script src="core/i18n.js"></script>
-  <script src="core/units.js"></script>
-  <script src="core/touch.js"></script>
-  <script src="core/icons.js"></script>
-  <script src="core/hr-zones.js"></script>
-  <script src="core/hud-registry.js"></script>
-  <!-- Desktop browser simulator loaded only when Android native bridge is absent -->
-  <script>if (!window.Stride) document.write('<script src="core/bridge-sim.js"><\/script>');</script>
-  <script src="core/bridge.js"></script>
-
-  <!-- Modular Workout HUD Plugins (1 file = 1 dark UI) -->
-  <script src="huds/hud-common.js"></script>
-  <script src="huds/hud-track.js"></script>
-  <script src="huds/hud-pacer.js"></script>
-
-  <!-- Shell & Screens -->
-  <script src="shell/keyboard.js"></script>
-  <script src="shell/overlays.js"></script>
-  <script src="shell/home.js"></script>
-  <script src="shell/profile-hub.js"></script>
-  <script src="shell/summary.js"></script>
-  <script src="shell/global-settings.js"></script>
-  <script src="shell/person-settings.js"></script>
-  <script src="shell/app.js"></script>
+  <!-- Core ES5 foundation, HUD plugins, and shell (cache-busted on HTTP preview only) -->
+  <script>
+    (function () {
+      var q = window.__STRIDE_Q || '';
+      var scripts = [
+        'core/lang-fr.js',
+        'core/lang-en.js',
+        'core/i18n.js',
+        'core/units.js',
+        'core/touch.js',
+        'core/icons.js',
+        'core/hr-zones.js',
+        'core/hud-registry.js',
+        (!window.Stride ? 'core/bridge-sim.js' : null),
+        'core/bridge.js',
+        'huds/hud-common.js',
+        'huds/hud-track.js',
+        'huds/hud-pacer.js',
+        'huds/hud-studio.js',
+        'shell/keyboard.js',
+        'shell/overlays.js',
+        'shell/home.js',
+        'shell/profile-hub.js',
+        'shell/summary.js',
+        'shell/global-settings.js',
+        'shell/person-settings.js',
+        'shell/app.js'
+      ];
+      for (var i = 0; i < scripts.length; i++) {
+        if (scripts[i]) document.write('<script src="' + scripts[i] + q + '"><\/script>');
+      }
+    })();
+  </script>
 
   <!-- Guided Physical Test Bench (debug builds only, loaded lazily when window.StrideLab exists) -->
   <script>
