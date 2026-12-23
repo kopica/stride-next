@@ -17,6 +17,8 @@
 
   function t(k, vars) { return global.STRIDE_I18N.t(k, vars); }
   function esc(s) { return global.STRIDE_I18N.esc(s); }
+  function setText(el, v) { STRIDE_HUD_COMMON.setText(el, v); }
+  function setClassName(el, c) { STRIDE_HUD_COMMON.setClassName(el, c); }
 
   function mount(container, actions, ctx) {
     var p = (ctx && ctx.appState && ctx.appState.activeProfile) || { name: 'Guest', color: '#39e0ff', unitSystem: 'metric', speedMode: 'speed' };
@@ -127,44 +129,44 @@
     // Phase banner
     if ((s.mode === 'warmup' || s.mode === 'cooldown') && !s.awaitingStart && s.phaseLeftSec > 0) {
       var isCd = s.mode === 'cooldown';
-      els.phaseBanner.className = 'pcr-phase-banner open' + (isCd ? ' cooldown' : '');
-      els.phaseTag.textContent = isCd ? t('phase_cooldown') : t('phase_warmup');
-      els.phaseTimer.textContent = STRIDE_UNITS.mmss(s.phaseLeftSec);
-      els.phaseNote.textContent = isCd ? t('phase_cooldown_skip') : t('phase_warmup_skip');
+      setClassName(els.phaseBanner, 'pcr-phase-banner open' + (isCd ? ' cooldown' : ''));
+      setText(els.phaseTag, isCd ? t('phase_cooldown') : t('phase_warmup'));
+      setText(els.phaseTimer, STRIDE_UNITS.mmss(s.phaseLeftSec));
+      setText(els.phaseNote, isCd ? t('phase_cooldown_skip') : t('phase_warmup_skip'));
     } else {
-      els.phaseBanner.className = 'pcr-phase-banner';
+      setClassName(els.phaseBanner, 'pcr-phase-banner');
     }
 
     // Incline
-    els.incVal.textContent = s.inclinePct.toFixed(1);
-    els.incTarget.textContent = t('target') + ' ' + s.targetInclinePct.toFixed(1) + '%';
+    setText(els.incVal, s.inclinePct.toFixed(1));
+    setText(els.incTarget, t('target') + ' ' + s.targetInclinePct.toFixed(1) + '%');
 
     // Speed / Pace / Both
     var modeSpd = (p && p.speedMode) || 'speed';
     if (modeSpd === 'both') {
-      els.spdLbl.textContent = t('speed') + ' \u00b7 ' + t('pace');
-      els.spdVal.textContent = STRIDE_UNITS.speedNumber(s.speedKph, p);
-      els.spdVal.className = 'pcr-val pace';
-      els.spdUnit.textContent = STRIDE_UNITS.speedUnit(p) + ' \u00b7 ' + STRIDE_UNITS.paceNumber(s.speedKph, p) + ' ' + STRIDE_UNITS.paceUnit(p);
-      els.spdTarget.textContent = t('target') + ' ' + STRIDE_UNITS.speedLabel(s.selectedSpeedKph, p);
-      els.spdSub.textContent = t('tap_unit_hint');
+      setText(els.spdLbl, t('speed') + ' \u00b7 ' + t('pace'));
+      setText(els.spdVal, STRIDE_UNITS.speedNumber(s.speedKph, p));
+      setClassName(els.spdVal, 'pcr-val pace');
+      setText(els.spdUnit, STRIDE_UNITS.speedUnit(p) + ' \u00b7 ' + STRIDE_UNITS.paceNumber(s.speedKph, p) + ' ' + STRIDE_UNITS.paceUnit(p));
+      setText(els.spdTarget, t('target') + ' ' + STRIDE_UNITS.speedLabel(s.selectedSpeedKph, p));
+      setText(els.spdSub, t('tap_unit_hint'));
     } else {
       var dsp = STRIDE_UNITS.displaySpeed(s.speedKph, p);
-      els.spdLbl.textContent = dsp.isPace ? t('pace') : t('speed');
-      els.spdVal.textContent = dsp.primary;
-      els.spdVal.className = 'pcr-val' + (dsp.isPace ? ' pace' : '');
-      els.spdUnit.textContent = dsp.unit;
-      els.spdTarget.textContent = t('target') + ' ' + STRIDE_UNITS.speedLabel(s.selectedSpeedKph, p);
-      els.spdSub.textContent = dsp.secondary + ' \u00b7 ' + t('tap_unit_hint');
+      setText(els.spdLbl, dsp.isPace ? t('pace') : t('speed'));
+      setText(els.spdVal, dsp.primary);
+      setClassName(els.spdVal, 'pcr-val' + (dsp.isPace ? ' pace' : ''));
+      setText(els.spdUnit, dsp.unit);
+      setText(els.spdTarget, t('target') + ' ' + STRIDE_UNITS.speedLabel(s.selectedSpeedKph, p));
+      setText(els.spdSub, dsp.secondary + ' \u00b7 ' + t('tap_unit_hint'));
     }
 
     // Bottom stat pills
     var dist = STRIDE_UNITS.distance(s.distanceM, p);
-    els.mTime.textContent = STRIDE_UNITS.mmss(s.elapsedSec);
-    els.mDist.textContent = dist.value;
-    els.mDistUnit.textContent = dist.unit;
-    els.mCal.textContent = STRIDE_UNITS.formatInt(s.caloriesKcal, p && p.language);
-    els.mHr.textContent = hr.hasHr ? String(hr.displayBpm || s.pulseBpm) : '--';
+    setText(els.mTime, STRIDE_UNITS.mmss(s.elapsedSec));
+    setText(els.mDist, dist.value);
+    setText(els.mDistUnit, dist.unit);
+    setText(els.mCal, STRIDE_UNITS.formatInt(s.caloriesKcal, p && p.language));
+    setText(els.mHr, hr.hasHr ? String(hr.displayBpm || s.pulseBpm) : '--');
 
     // Fan & presets
     STRIDE_HUD_COMMON.updateFan(els.btnFan, s.fanLevel);

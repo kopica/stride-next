@@ -17,6 +17,55 @@
       : (v < lo ? lo : (v > hi ? hi : v));
   }
 
+  // Write-on-change DOM helpers (avoid redundant Chromium 51 repaints/style invalidations at 5 Hz).
+  // Do NOT mix `setClassName` and `toggleClass` on the same DOM element.
+  function setText(el, val) {
+    if (!el) return;
+    var s = (val == null) ? '' : String(val);
+    if (el.__scTxt === s) return;
+    el.__scTxt = s;
+    el.textContent = s;
+  }
+
+  function setStyle(el, prop, val) {
+    if (!el || !el.style) return;
+    var s = (val == null) ? '' : String(val);
+    var map = el.__scSty;
+    if (!map) { map = {}; el.__scSty = map; }
+    if (map[prop] === s) return;
+    map[prop] = s;
+    el.style[prop] = s;
+  }
+
+  function setAttr(el, attr, val) {
+    if (!el) return;
+    var s = (val == null) ? '' : String(val);
+    var map = el.__scAtr;
+    if (!map) { map = {}; el.__scAtr = map; }
+    if (map[attr] === s) return;
+    map[attr] = s;
+    el.setAttribute(attr, s);
+  }
+
+  function setClassName(el, cls) {
+    if (!el) return;
+    var s = (cls == null) ? '' : String(cls);
+    if (el.__scCls === s) return;
+    el.__scCls = s;
+    el.className = s;
+  }
+
+  function toggleClass(el, cls, on) {
+    if (!el || !el.classList) return;
+    var b = !!on;
+    var map = el.__scTog;
+    if (!map) { map = {}; el.__scTog = map; }
+    if (map[cls] === b) return;
+    map[cls] = b;
+    if (b) el.classList.add(cls);
+    else el.classList.remove(cls);
+  }
+
   function nowMs() {
     return (global.STRIDE_UTIL && global.STRIDE_UTIL.nowMs)
       ? global.STRIDE_UTIL.nowMs()
@@ -202,16 +251,16 @@
   }
 
   function updateHeader(els, s, g) {
-    els.clock.textContent = global.STRIDE_I18N.formatClock(new Date(), g.clock24h !== false);
+    setText(els.clock, global.STRIDE_I18N.formatClock(new Date(), g.clock24h !== false));
     var mb = modeBadge(s);
-    els.mode.textContent = mb.text;
-    els.mode.className = 'hud-mode' + (mb.cls ? ' ' + mb.cls : '');
+    setText(els.mode, mb.text);
+    setClassName(els.mode, 'hud-mode' + (mb.cls ? ' ' + mb.cls : ''));
   }
 
   function updateFan(btnEl, fanLevel) {
     if (!btnEl) return;
-    btnEl.textContent = t('btn_fan') + ' \u00b7 ' + fanLabel(fanLevel);
-    btnEl.className = 'hud-fan-btn' + (fanLevel > 0 ? ' on' : '');
+    setText(btnEl, t('btn_fan') + ' \u00b7 ' + fanLabel(fanLevel));
+    setClassName(btnEl, 'hud-fan-btn' + (fanLevel > 0 ? ' on' : ''));
   }
 
   function bindControls(root, actions, getProfile, isCooldownFn) {
@@ -720,25 +769,25 @@
         limits = readBoardLimits(false, s.boardOk);
 
         if (s.awaitingStart && s.startInSec > 0) {
-          cdTitleEl.textContent = isResumingRamp(s.ramping) ? t('phase_resuming') : t('phase_starting');
-          cdNumEl.textContent = String(s.startInSec);
-          cdOv.classList.add('open');
+          setText(cdTitleEl, isResumingRamp(s.ramping) ? t('phase_resuming') : t('phase_starting'));
+          setText(cdNumEl, String(s.startInSec));
+          toggleClass(cdOv, 'open', true);
         } else {
-          cdOv.classList.remove('open');
+          toggleClass(cdOv, 'open', false);
         }
 
         if (s.mode === 'paused' && !s.awaitingStart) {
           var dist = STRIDE_UNITS.distance(s.distanceM, profile);
-          pauseSubEl.textContent =
-            t('belt_stopped') + ' · ' + STRIDE_UNITS.mmss(s.elapsedSec) + ' · ' + dist.value + ' ' + dist.unit;
-          resLblEl.textContent =
-            t('resume_speed_note', { unit: STRIDE_UNITS.speedUnit(profile) });
+          setText(pauseSubEl,
+            t('belt_stopped') + ' · ' + STRIDE_UNITS.mmss(s.elapsedSec) + ' · ' + dist.value + ' ' + dist.unit);
+          setText(resLblEl,
+            t('resume_speed_note', { unit: STRIDE_UNITS.speedUnit(profile) }));
           var shownResume = (optimisticResumeKph != null && Date.now() < resumeLockUntil)
             ? optimisticResumeKph
             : s.resumeKph;
-          resValEl.textContent = STRIDE_UNITS.speedNumber(shownResume, profile);
+          setText(resValEl, STRIDE_UNITS.speedNumber(shownResume, profile));
           pauseOpen = true;
-          pauseOv.classList.add('open');
+          toggleClass(pauseOv, 'open', true);
         } else {
           if (pauseOpen) {
             pauseOpen = false;
@@ -748,7 +797,7 @@
           }
           optimisticResumeKph = null;
           resumeLockUntil = 0;
-          pauseOv.classList.remove('open');
+          toggleClass(pauseOv, 'open', false);
         }
       }
     };
@@ -812,8 +861,7 @@
   function highlightPreset(buttons, selectedKph) {
     for (var i = 0; i < buttons.length; i++) {
       var match = Math.abs(buttons[i].kph - selectedKph) < 0.06;
-      if (match) buttons[i].el.classList.add('on');
-      else buttons[i].el.classList.remove('on');
+      toggleClass(buttons[i].el, 'on', match);
     }
   }
 
@@ -823,6 +871,11 @@
     nowMs: nowMs,
     safeParse: safeParse,
     stopBubble: stopBubble,
+    setText: setText,
+    setStyle: setStyle,
+    setAttr: setAttr,
+    setClassName: setClassName,
+    toggleClass: toggleClass,
     formatMmssPad: formatMmssPad,
     estimateWatts: estimateWatts,
     hrZonePosition: hrZonePosition,

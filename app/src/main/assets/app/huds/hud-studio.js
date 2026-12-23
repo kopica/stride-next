@@ -145,6 +145,11 @@
   function esc(s) { return global.STRIDE_I18N.esc(s); }
 
   function clamp(v, lo, hi) { return STRIDE_HUD_COMMON.clamp(v, lo, hi); }
+  function setText(el, v) { STRIDE_HUD_COMMON.setText(el, v); }
+  function setStyle(el, p, v) { STRIDE_HUD_COMMON.setStyle(el, p, v); }
+  function setAttr(el, a, v) { STRIDE_HUD_COMMON.setAttr(el, a, v); }
+  function setClassName(el, c) { STRIDE_HUD_COMMON.setClassName(el, c); }
+  function toggleClass(el, c, on) { STRIDE_HUD_COMMON.toggleClass(el, c, on); }
 
   function hasProfileCooldown(profile) {
     if (profile && profile.workout && profile.workout.cooldownMin != null) {
@@ -235,40 +240,40 @@
   function updateRuler(tickNodes, pillNode, valNode, upZone, downZone, frac, valText, isLeft, prevQuant) {
     var clamped = clamp(frac, 0, 1);
     var quant = Math.round(clamped * 200);
-    if (valNode) valNode.textContent = valText;
+    setText(valNode, valText);
     if (quant === prevQuant) return prevQuant;
 
     var posPct = clamp(clamped * 100, 18, 82);
     var pctStr = posPct.toFixed(1) + '%';
-    if (pillNode) pillNode.style.bottom = pctStr;
-    if (upZone) upZone.style.bottom = pctStr;
-    if (downZone) downZone.style.height = pctStr;
+    setStyle(pillNode, 'bottom', pctStr);
+    setStyle(upZone, 'bottom', pctStr);
+    setStyle(downZone, 'height', pctStr);
 
     var fIdx = clamped * (TICK_COUNT - 1);
     for (var i = 0; i < tickNodes.length; i++) {
       var d = Math.abs(i - fIdx);
       var node = tickNodes[i];
       if (d <= 0.5) {
-        node.style.width = '60px';
-        node.style.height = '3.5px';
-        node.style.backgroundColor = '#ffffff';
-        node.style.boxShadow = '0 0 10px rgba(255,255,255,0.65)';
+        setStyle(node, 'width', '60px');
+        setStyle(node, 'height', '3.5px');
+        setStyle(node, 'backgroundColor', '#ffffff');
+        setStyle(node, 'boxShadow', '0 0 10px rgba(255,255,255,0.65)');
       } else if (d < 3.5) {
         var w = Math.round(24 + 32 * Math.exp(-d * d / 2.8));
         var h = d < 1.5 ? 2.5 : 2;
         var a = 0.40 + 0.48 * Math.exp(-d * d / 3.0);
-        node.style.width = w + 'px';
-        node.style.height = h + 'px';
-        node.style.backgroundColor = 'rgba(255,255,255,' + a.toFixed(2) + ')';
-        node.style.boxShadow = 'none';
+        setStyle(node, 'width', w + 'px');
+        setStyle(node, 'height', h + 'px');
+        setStyle(node, 'backgroundColor', 'rgba(255,255,255,' + a.toFixed(2) + ')');
+        setStyle(node, 'boxShadow', 'none');
       } else {
-        node.style.width = (i % 5 === 0) ? '32px' : '22px';
-        node.style.height = '1.5px';
-        node.style.backgroundColor = (i % 5 === 0) ? 'rgba(255,255,255,0.52)' : 'rgba(255,255,255,0.34)';
-        node.style.boxShadow = 'none';
+        setStyle(node, 'width', (i % 5 === 0) ? '32px' : '22px');
+        setStyle(node, 'height', '1.5px');
+        setStyle(node, 'backgroundColor', (i % 5 === 0) ? 'rgba(255,255,255,0.52)' : 'rgba(255,255,255,0.34)');
+        setStyle(node, 'boxShadow', 'none');
       }
-      if (isLeft) node.style.marginRight = '0';
-      else node.style.marginLeft = '0';
+      if (isLeft) setStyle(node, 'marginRight', '0');
+      else setStyle(node, 'marginLeft', '0');
     }
     return quant;
   }
@@ -776,6 +781,7 @@
     if (leftPage === 1) updateHrChartSvg(now);
     if (rightPage === 0 || rightPage === 1) updateMotionCharts(now);
     if (lastRenderArgs) {
+      syncRightReadoutsDom(lastRenderArgs.s, lastRenderArgs.profile, lastRenderArgs.elevDisp, lastRenderArgs.elevUnitShort);
       syncHrAndStatsDom(lastRenderArgs.now, lastRenderArgs.s, lastRenderArgs.hr, lastRenderArgs.profile);
     }
   }
@@ -851,6 +857,41 @@
     cardEl.addEventListener('mouseleave', function () { mActive = false; });
   }
 
+  function syncRightReadoutsDom(s, p, elevDisp, elevUnitShort) {
+    if (!els) return;
+    var spdStr = STRIDE_UNITS.speedNumber(s.speedKph, p);
+    var spdU = STRIDE_UNITS.speedUnit(p);
+    var avgSpdStr = STRIDE_UNITS.speedNumber(s.avgSpeedKph, p);
+    var maxSpdStr = STRIDE_UNITS.speedNumber(s.maxSpeedKph, p);
+    var watts = STRIDE_HUD_COMMON.estimateWatts(s.speedKph, s.inclinePct);
+
+    if (rightPage === 0) {
+      setText(els.cSpdVal, spdStr);
+      setText(els.cSpdU, spdU);
+      setText(els.cSpdAvg, t('stu_avg_label') + ' ' + avgSpdStr);
+      setText(els.cIncVal, s.inclinePct.toFixed(1));
+      setText(els.cIncMax, t('stu_max_label') + ' ' + s.maxInclinePct.toFixed(1) + '%');
+      setText(els.cWatts, String(watts));
+    } else if (rightPage === 1) {
+      setText(els.sSpdVal, spdStr + ' ' + spdU);
+      setText(els.sSpdMeta, t('stu_avg_label') + ' ' + avgSpdStr + ' \u00b7 ' + t('stu_max_label') + ' ' + maxSpdStr);
+      setText(els.sIncVal, s.inclinePct.toFixed(1) + ' %');
+      setText(els.sIncMeta, t('stu_max_label') + ' ' + s.maxInclinePct.toFixed(1) + '% \u00b7 ' + t('stu_elev_short') + ' ' + elevDisp + ' ' + elevUnitShort);
+      setText(els.sWatts, String(watts));
+    } else if (rightPage === 2) {
+      setText(els.stWatts, String(watts));
+      setText(els.stSpdUnit, spdU.toUpperCase());
+      setText(els.stSpdAvg, avgSpdStr);
+      setText(els.stSpdMax, maxSpdStr);
+      setText(els.stIncUnit, '%');
+      setText(els.stIncAvg, s.avgInclinePct.toFixed(1) + '%');
+      setText(els.stIncMax, s.maxInclinePct.toFixed(1) + '%');
+      setText(els.stHrUnit, 'BPM');
+      setText(els.stHrAvg, s.avgPulseBpm > 0 ? String(s.avgPulseBpm) : '--');
+      setText(els.stHrMax, s.maxPulseBpm > 0 ? String(s.maxPulseBpm) : '--');
+    }
+  }
+
   function syncHrAndStatsDom(now, s, hr, p) {
     if (!els || !cache || !hrTracker) return;
     var HZ = global.STRIDE_HR_ZONES;
@@ -863,51 +904,7 @@
     var pctInfo = HZ.displayPercent(hasHr ? hr.displayBpm : 0, hrTracker.config, p && p.language);
     var stintStr = (hasHr && zoneStintIdx >= 0) ? STRIDE_HUD_COMMON.formatMmssPad(zoneStintSec) : '--:--';
 
-    // BPM colored with active zone color (Page 1 & Page 2) + % & Zone/Session time (Page 2)
-    els.hzBpm.textContent = hasHr ? String(hr.displayBpm) : '--';
-    els.hzBpm.style.color = hasHr ? activeCol : '#d4d9e2';
-    els.hzPct.textContent = pctInfo.text;
-
-    // Header hierarchy on Page 2: zone-colored hero BPM, off-white %FCR, soft-accent zone timer
-    els.hcBpm.textContent = hasHr ? String(hr.displayBpm) : '--';
-    els.hcBpm.style.color = hasHr ? activeCol : '#94A3B8';
-    els.hcHeart.style.color = hasHr ? activeCol : '#64748B';
-
-    els.hcPctVal.textContent = (hasHr && pctInfo.pct != null) ? (pctInfo.pct + '%') : '--';
-    els.hcPctVal.style.color = hasHr ? '#E2E8F0' : '#94A3B8';
-    els.hcPctLbl.textContent = String(pctInfo.suffix || '%').replace(/^%\s*/, '') || '%';
-
-    if (hcTimeMode === 'session') {
-      els.hcTimeVal.textContent = formatMmssShort(s.elapsedSec);
-      els.hcTimeVal.style.color = '#E2E8F0';
-      els.hcTimeLbl.textContent = t('stu_session_tag');
-    } else {
-      els.hcTimeVal.textContent = stintStr;
-      els.hcTimeVal.style.color = hasHr ? softZoneColor(activeCol) : '#94A3B8';
-      els.hcTimeLbl.textContent = t('stu_time_in_zone');
-    }
-
-    // Dynamic accent colors for glowing end marker (area fill matches curve colors horizontally)
-    var accentHex = hasHr ? activeCol : '#64748B';
-    els.hcEndGlow.setAttribute('fill', accentHex);
-    els.hcEndDot.setAttribute('fill', accentHex);
-
-    // Zone stint pill (time since LAST zone entry) on Page 1
-    if (hasHr && zIdx >= 0) {
-      var zObj = zones[zIdx];
-      var zGlow = HZ.hexToRgba(activeCol, 0.22);
-      els.hzStintPill.textContent = t('hz_zone_prefix') + ' ' + zObj.z + ' \u00b7 ' + stintStr;
-      els.hzStintPill.style.borderColor = activeCol;
-      els.hzStintPill.style.color = activeCol;
-      els.hzStintPill.style.backgroundColor = zGlow;
-    } else {
-      els.hzStintPill.textContent = '--:--';
-      els.hzStintPill.style.borderColor = 'rgba(255,255,255,0.16)';
-      els.hzStintPill.style.color = '#cfd4dc';
-      els.hzStintPill.style.backgroundColor = 'rgba(255,255,255,0.08)';
-    }
-
-    // Zone target / active description line on Page 1
+    // Always track locked zone overshoot timer regardless of active card page
     var warnBoundIdx = -1;
     if (lockedZoneIdx >= 0 && lockedZoneIdx < bounds.length && hasHr && hr.smoothZoneBpm >= bounds[lockedZoneIdx]) {
       if (!overLockedSince) overLockedSince = now;
@@ -916,154 +913,188 @@
       overLockedSince = 0;
     }
 
-    if (lockedZoneIdx >= 0 && lockedZoneIdx < zones.length) {
-      var lkCol = studioZoneColor(lockedZoneIdx);
-      els.hzRangeLbl.textContent = t('stu_target_zone');
-      els.hzRangeVal.textContent = zoneRangeText(lockedZoneIdx) + ' (' + t('stu_zone_word') + ' ' + zones[lockedZoneIdx].z + ')';
-      els.hzRangeVal.style.color = (warnBoundIdx >= 0) ? '#ff9f0a' : lkCol;
-    } else if (hasHr && zIdx >= 0) {
-      els.hzRangeLbl.textContent = t('stu_active_zone');
-      els.hzRangeVal.textContent = zoneRangeText(zIdx) + ' (' + t('stu_zone_word') + ' ' + zones[zIdx].z + ')';
-      els.hzRangeVal.style.color = activeCol;
-    } else {
-      els.hzRangeLbl.textContent = t('stu_no_hr');
-      els.hzRangeVal.textContent = '';
-    }
-
-    // Total zone seconds for percentages
+    var needTotal = (leftPage === 1 || rightPage === 2);
     var totalZoneSec = 0;
-    for (var zt = 0; zt < zones.length; zt++) totalZoneSec += (zoneSecs[zt] || 0);
-
-    // Update pills (Page 1), left band labels & Stats rows (Right Page 3)
-    var visibleSegs = [];
-    for (var i = 0; i < zones.length; i++) {
-      var isAct = hasHr && i === zIdx;
-      var secVal = zoneSecs[i] || 0;
-      var pct = totalZoneSec > 0 ? Math.round((secVal / totalZoneSec) * 100) : 0;
-
-      // Page 1 zone pills
-      if (cache.zSlots[i]) {
-        if (isAct) {
-          cache.zSlots[i].classList.add('active');
-          cache.zTxts[i].textContent = t('stu_zone_word') + ' ' + zones[i].z;
-        } else {
-          cache.zSlots[i].classList.remove('active');
-          cache.zTxts[i].textContent = String(zones[i].z);
-        }
-      }
-
-      // Page 2 left zone labels (BPM bounds shown on active zone only)
-      if (cache.hcZLbls[i]) {
-        if (isAct) {
-          cache.hcZLbls[i].textContent = t('stu_zone_word') + ' ' + zones[i].z + ' (' + shortZoneBounds(i) + ')';
-          cache.hcZLbls[i].classList.add('active');
-        } else {
-          cache.hcZLbls[i].textContent = t('stu_zone_word') + ' ' + zones[i].z;
-          cache.hcZLbls[i].classList.remove('active');
-        }
-      }
-
-      // Right card Page 3 Stats rows (indexed by zone index i, dark neutral bg + active outline)
-      var fillW = pct;
-      if (secVal > 0 && fillW < 3) fillW = 3;
-      if (cache.stZRows[i]) {
-        if (isAct) cache.stZRows[i].classList.add('active');
-        else cache.stZRows[i].classList.remove('active');
-        if (secVal <= 0) cache.stZRows[i].classList.add('empty');
-        else cache.stZRows[i].classList.remove('empty');
-        cache.stZRows[i].style.borderColor = isAct ? studioZoneColor(i) : 'rgba(255,255,255,0.08)';
-      }
-      if (cache.stZFills[i]) cache.stZFills[i].style.width = fillW + '%';
-      if (cache.stZEdges[i]) {
-        if (secVal > 0) {
-          cache.stZEdges[i].style.left = fillW + '%';
-          cache.stZEdges[i].style.opacity = '1';
-        } else {
-          cache.stZEdges[i].style.opacity = '0';
-        }
-      }
-      if (cache.stZPcts[i]) cache.stZPcts[i].textContent = pct + '%';
-      if (cache.stZTimes[i]) cache.stZTimes[i].textContent = secVal > 0 ? formatMmssShort(secVal) : '';
+    if (needTotal) {
+      for (var zt = 0; zt < zones.length; zt++) totalZoneSec += (zoneSecs[zt] || 0);
     }
 
-    // Horizontal segmented distribution bar (highest zone left -> lowest zone right, >0s only)
-    for (var sd = zones.length - 1; sd >= 0; sd--) {
-      if ((zoneSecs[sd] || 0) > 0) visibleSegs.push(sd);
-    }
-    for (var si2 = 0; si2 < zones.length; si2++) {
-      var segEl = cache.hcSegs[si2];
-      if (!segEl) continue;
-      var sSec = zoneSecs[si2] || 0;
-      if (sSec <= 0) {
-        segEl.style.display = 'none';
-        segEl.classList.remove('first-vis');
-        segEl.classList.remove('last-vis');
-        segEl.classList.remove('tight');
-        continue;
-      }
-      var sPct = totalZoneSec > 0 ? Math.round((sSec / totalZoneSec) * 100) : 0;
-      segEl.style.display = 'flex';
-      segEl.style.flex = String(Math.max(0.5, sPct));
-      if (visibleSegs[0] === si2) segEl.classList.add('first-vis');
-      else segEl.classList.remove('first-vis');
-      if (visibleSegs[visibleSegs.length - 1] === si2) segEl.classList.add('last-vis');
-      else segEl.classList.remove('last-vis');
+    // Left card Page 0: Zones & stint pill
+    if (leftPage === 0) {
+      setText(els.hzBpm, hasHr ? String(hr.displayBpm) : '--');
+      setStyle(els.hzBpm, 'color', hasHr ? activeCol : '#d4d9e2');
+      setText(els.hzPct, pctInfo.text);
 
-      var pTxt = '';
-      var tTxt = '';
-      if (sPct >= 32) {
-        pTxt = sPct + '%';
-        tTxt = 'Z' + zones[si2].z + ' (' + STRIDE_HUD_COMMON.formatMmssPad(sSec) + ')';
-        segEl.classList.remove('tight');
-      } else if (sPct >= 15) {
-        pTxt = sPct + '%';
-        tTxt = 'Z' + zones[si2].z;
-        segEl.classList.remove('tight');
-      } else if (sPct >= 8) {
-        pTxt = sPct + '%';
-        segEl.classList.add('tight');
+      if (hasHr && zIdx >= 0) {
+        var zObj = zones[zIdx];
+        var zGlow = HZ.hexToRgba(activeCol, 0.22);
+        setText(els.hzStintPill, t('hz_zone_prefix') + ' ' + zObj.z + ' \u00b7 ' + stintStr);
+        setStyle(els.hzStintPill, 'borderColor', activeCol);
+        setStyle(els.hzStintPill, 'color', activeCol);
+        setStyle(els.hzStintPill, 'backgroundColor', zGlow);
       } else {
-        segEl.classList.add('tight');
+        setText(els.hzStintPill, '--:--');
+        setStyle(els.hzStintPill, 'borderColor', 'rgba(255,255,255,0.16)');
+        setStyle(els.hzStintPill, 'color', '#cfd4dc');
+        setStyle(els.hzStintPill, 'backgroundColor', 'rgba(255,255,255,0.08)');
       }
-      if (cache.hcSegPs[si2]) cache.hcSegPs[si2].textContent = pTxt;
-      if (cache.hcSegTs[si2]) cache.hcSegTs[si2].textContent = tTxt;
-    }
 
-    // Segmented vertical right gauge
-    var elevBpm = (hasHr && hr.displayBpm > 0) ? hr.displayBpm : s.pulseBpm;
-    var instIdx = (hasHr && elevBpm > 0 && zones.length)
-      ? clamp(HZ.zoneIndexForBpm(elevBpm, bounds), 0, zones.length - 1)
-      : -1;
-    for (var vi = 0; vi < zones.length; vi++) {
-      var vSeg = cache.velevSegs[vi];
-      if (!vSeg) continue;
-      if (vi === instIdx) {
-        vSeg.classList.add('active');
-        vSeg.style.boxShadow = '0 0 10px ' + HZ.hexToRgba(studioZoneColor(vi), 0.55);
+      if (lockedZoneIdx >= 0 && lockedZoneIdx < zones.length) {
+        var lkCol = studioZoneColor(lockedZoneIdx);
+        setText(els.hzRangeLbl, t('stu_target_zone'));
+        setText(els.hzRangeVal, zoneRangeText(lockedZoneIdx) + ' (' + t('stu_zone_word') + ' ' + zones[lockedZoneIdx].z + ')');
+        setStyle(els.hzRangeVal, 'color', (warnBoundIdx >= 0) ? '#ff9f0a' : lkCol);
+      } else if (hasHr && zIdx >= 0) {
+        setText(els.hzRangeLbl, t('stu_active_zone'));
+        setText(els.hzRangeVal, zoneRangeText(zIdx) + ' (' + t('stu_zone_word') + ' ' + zones[zIdx].z + ')');
+        setStyle(els.hzRangeVal, 'color', activeCol);
       } else {
-        vSeg.classList.remove('active');
-        vSeg.style.boxShadow = 'none';
+        setText(els.hzRangeLbl, t('stu_no_hr'));
+        setText(els.hzRangeVal, '');
+      }
+
+      for (var zi0 = 0; zi0 < zones.length; zi0++) {
+        var isAct0 = hasHr && zi0 === zIdx;
+        if (cache.zSlots[zi0]) {
+          toggleClass(cache.zSlots[zi0], 'active', isAct0);
+          setText(cache.zTxts[zi0], isAct0 ? (t('stu_zone_word') + ' ' + zones[zi0].z) : String(zones[zi0].z));
+        }
       }
     }
 
-    if (hasHr && elevBpm > 0 && zones.length) {
-      var instCol = studioZoneColor(instIdx);
-      var pos = STRIDE_HUD_COMMON.hrZonePosition(hrTracker, elevBpm, null);
-      var knobPct = clamp(((pos.zi + pos.frac) / pos.n) * 100, 4, 96);
-      els.hcElevKnob.style.bottom = knobPct.toFixed(1) + '%';
-      els.hcElevKnob.style.borderColor = instCol;
-      els.hcElevKnob.style.boxShadow = '0 0 10px ' + HZ.hexToRgba(instCol, 0.70);
-      els.hcElevKnob.style.opacity = '1';
-    } else if (hrSamples.length > 0) {
-      var lastBpm = hrSamples[hrSamples.length - 1].bpm;
-      var lp = STRIDE_HUD_COMMON.hrZonePosition(hrTracker, lastBpm, null);
-      var lk = clamp(((lp.zi + lp.frac) / lp.n) * 100, 4, 96);
-      els.hcElevKnob.style.bottom = lk.toFixed(1) + '%';
-      els.hcElevKnob.style.borderColor = '#64748B';
-      els.hcElevKnob.style.boxShadow = 'none';
-      els.hcElevKnob.style.opacity = '0.65';
-    } else {
-      els.hcElevKnob.style.opacity = '0';
+    // Left card Page 1: HR Curve header, zone labels, horizontal segmented bar & vertical gauge
+    if (leftPage === 1) {
+      setText(els.hcBpm, hasHr ? String(hr.displayBpm) : '--');
+      setStyle(els.hcBpm, 'color', hasHr ? activeCol : '#94A3B8');
+      setStyle(els.hcHeart, 'color', hasHr ? activeCol : '#64748B');
+
+      setText(els.hcPctVal, (hasHr && pctInfo.pct != null) ? (pctInfo.pct + '%') : '--');
+      setStyle(els.hcPctVal, 'color', hasHr ? '#E2E8F0' : '#94A3B8');
+      setText(els.hcPctLbl, String(pctInfo.suffix || '%').replace(/^%\s*/, '') || '%');
+
+      if (hcTimeMode === 'session') {
+        setText(els.hcTimeVal, formatMmssShort(s.elapsedSec));
+        setStyle(els.hcTimeVal, 'color', '#E2E8F0');
+        setText(els.hcTimeLbl, t('stu_session_tag'));
+      } else {
+        setText(els.hcTimeVal, stintStr);
+        setStyle(els.hcTimeVal, 'color', hasHr ? softZoneColor(activeCol) : '#94A3B8');
+        setText(els.hcTimeLbl, t('stu_time_in_zone'));
+      }
+
+      var accentHex = hasHr ? activeCol : '#64748B';
+      setAttr(els.hcEndGlow, 'fill', accentHex);
+      setAttr(els.hcEndDot, 'fill', accentHex);
+
+      for (var zi1 = 0; zi1 < zones.length; zi1++) {
+        var isAct1 = hasHr && zi1 === zIdx;
+        if (cache.hcZLbls[zi1]) {
+          setText(cache.hcZLbls[zi1], isAct1
+            ? (t('stu_zone_word') + ' ' + zones[zi1].z + ' (' + shortZoneBounds(zi1) + ')')
+            : (t('stu_zone_word') + ' ' + zones[zi1].z));
+          toggleClass(cache.hcZLbls[zi1], 'active', isAct1);
+        }
+      }
+
+      var visibleSegs = [];
+      for (var sd = zones.length - 1; sd >= 0; sd--) {
+        if ((zoneSecs[sd] || 0) > 0) visibleSegs.push(sd);
+      }
+      for (var si2 = 0; si2 < zones.length; si2++) {
+        var segEl = cache.hcSegs[si2];
+        if (!segEl) continue;
+        var sSec = zoneSecs[si2] || 0;
+        if (sSec <= 0) {
+          setStyle(segEl, 'display', 'none');
+          toggleClass(segEl, 'first-vis', false);
+          toggleClass(segEl, 'last-vis', false);
+          toggleClass(segEl, 'tight', false);
+          continue;
+        }
+        var sPct = totalZoneSec > 0 ? Math.round((sSec / totalZoneSec) * 100) : 0;
+        setStyle(segEl, 'display', 'flex');
+        setStyle(segEl, 'flex', String(Math.max(0.5, sPct)));
+        toggleClass(segEl, 'first-vis', visibleSegs[0] === si2);
+        toggleClass(segEl, 'last-vis', visibleSegs[visibleSegs.length - 1] === si2);
+
+        var pTxt = '';
+        var tTxt = '';
+        var isTight = false;
+        if (sPct >= 32) {
+          pTxt = sPct + '%';
+          tTxt = 'Z' + zones[si2].z + ' (' + STRIDE_HUD_COMMON.formatMmssPad(sSec) + ')';
+        } else if (sPct >= 15) {
+          pTxt = sPct + '%';
+          tTxt = 'Z' + zones[si2].z;
+        } else if (sPct >= 8) {
+          pTxt = sPct + '%';
+          isTight = true;
+        } else {
+          isTight = true;
+        }
+        toggleClass(segEl, 'tight', isTight);
+        setText(cache.hcSegPs[si2], pTxt);
+        setText(cache.hcSegTs[si2], tTxt);
+      }
+
+      var elevBpm = (hasHr && hr.displayBpm > 0) ? hr.displayBpm : s.pulseBpm;
+      var instIdx = (hasHr && elevBpm > 0 && zones.length)
+        ? clamp(HZ.zoneIndexForBpm(elevBpm, bounds), 0, zones.length - 1)
+        : -1;
+      for (var vi = 0; vi < zones.length; vi++) {
+        var vSeg = cache.velevSegs[vi];
+        if (!vSeg) continue;
+        var vOn = (vi === instIdx);
+        toggleClass(vSeg, 'active', vOn);
+        setStyle(vSeg, 'boxShadow', vOn ? ('0 0 10px ' + HZ.hexToRgba(studioZoneColor(vi), 0.55)) : 'none');
+      }
+
+      if (hasHr && elevBpm > 0 && zones.length) {
+        var instCol = studioZoneColor(instIdx);
+        var pos = STRIDE_HUD_COMMON.hrZonePosition(hrTracker, elevBpm, null);
+        var knobPct = clamp(((pos.zi + pos.frac) / pos.n) * 100, 4, 96);
+        setStyle(els.hcElevKnob, 'bottom', knobPct.toFixed(1) + '%');
+        setStyle(els.hcElevKnob, 'borderColor', instCol);
+        setStyle(els.hcElevKnob, 'boxShadow', '0 0 10px ' + HZ.hexToRgba(instCol, 0.70));
+        setStyle(els.hcElevKnob, 'opacity', '1');
+      } else if (hrSamples.length > 0) {
+        var lastBpm = hrSamples[hrSamples.length - 1].bpm;
+        var lp = STRIDE_HUD_COMMON.hrZonePosition(hrTracker, lastBpm, null);
+        var lk = clamp(((lp.zi + lp.frac) / lp.n) * 100, 4, 96);
+        setStyle(els.hcElevKnob, 'bottom', lk.toFixed(1) + '%');
+        setStyle(els.hcElevKnob, 'borderColor', '#64748B');
+        setStyle(els.hcElevKnob, 'boxShadow', 'none');
+        setStyle(els.hcElevKnob, 'opacity', '0.65');
+      } else {
+        setStyle(els.hcElevKnob, 'opacity', '0');
+      }
+    }
+
+    // Right card Page 2: Stats rows (time in zones)
+    if (rightPage === 2) {
+      for (var zi2 = 0; zi2 < zones.length; zi2++) {
+        var isAct2 = hasHr && zi2 === zIdx;
+        var secVal = zoneSecs[zi2] || 0;
+        var pct = totalZoneSec > 0 ? Math.round((secVal / totalZoneSec) * 100) : 0;
+        var fillW = pct;
+        if (secVal > 0 && fillW < 3) fillW = 3;
+        if (cache.stZRows[zi2]) {
+          toggleClass(cache.stZRows[zi2], 'active', isAct2);
+          toggleClass(cache.stZRows[zi2], 'empty', secVal <= 0);
+          setStyle(cache.stZRows[zi2], 'borderColor', isAct2 ? studioZoneColor(zi2) : 'rgba(255,255,255,0.08)');
+        }
+        setStyle(cache.stZFills[zi2], 'width', fillW + '%');
+        if (cache.stZEdges[zi2]) {
+          if (secVal > 0) {
+            setStyle(cache.stZEdges[zi2], 'left', fillW + '%');
+            setStyle(cache.stZEdges[zi2], 'opacity', '1');
+          } else {
+            setStyle(cache.stZEdges[zi2], 'opacity', '0');
+          }
+        }
+        setText(cache.stZPcts[zi2], pct + '%');
+        setText(cache.stZTimes[zi2], secVal > 0 ? formatMmssShort(secVal) : '');
+      }
     }
   }
 
@@ -1665,7 +1696,7 @@
     var isImp = STRIDE_UNITS.isImperial(p);
 
     // Top-left clock
-    els.clock.textContent = global.STRIDE_I18N.formatClock(new Date(), g.clock24h !== false);
+    setText(els.clock, global.STRIDE_I18N.formatClock(new Date(), g.clock24h !== false));
 
     // Positive elevation gain integration
     if (lastElevDistM !== null) {
@@ -1684,14 +1715,14 @@
 
     // Top floating telemetry pill (5 items)
     var dist = STRIDE_UNITS.distance(s.distanceM, p);
-    els.tDist.textContent = dist.value;
-    els.tDistU.textContent = dist.unit;
-    els.tTime.textContent = STRIDE_UNITS.mmss(s.elapsedSec);
-    els.tPace.textContent = STRIDE_UNITS.paceNumber(s.speedKph, p);
-    els.tPaceU.textContent = STRIDE_UNITS.paceUnit(p);
-    els.tCal.textContent = STRIDE_UNITS.formatInt(s.caloriesKcal, p && p.language);
-    els.tElev.textContent = String(elevDisp);
-    els.tElevU.textContent = isImp ? t('stu_vert_gain_ft') : t('stu_vert_gain_m');
+    setText(els.tDist, dist.value);
+    setText(els.tDistU, dist.unit);
+    setText(els.tTime, STRIDE_UNITS.mmss(s.elapsedSec));
+    setText(els.tPace, STRIDE_UNITS.paceNumber(s.speedKph, p));
+    setText(els.tPaceU, STRIDE_UNITS.paceUnit(p));
+    setText(els.tCal, STRIDE_UNITS.formatInt(s.caloriesKcal, p && p.language));
+    setText(els.tElev, String(elevDisp));
+    setText(els.tElevU, isImp ? t('stu_vert_gain_ft') : t('stu_vert_gain_m'));
 
     // Refresh board limits dynamically (cached <= 8 s, instant when boardOk becomes true)
     var nextLim = STRIDE_HUD_COMMON.readBoardLimits(false, s.boardOk);
@@ -1714,29 +1745,27 @@
     var maxKph = Math.max(2, limits.maxKph || 16);
     var spdFrac = s.speedKph / maxKph;
     var spdText = STRIDE_UNITS.speedNumber(s.speedKph, p);
-    els.spdVal.className = 'stu-rp-val both';
-    els.spdPillUnit.textContent = STRIDE_UNITS.speedUnit(p);
-    els.spdPillSub.textContent = t('stu_avg_label') + ' ' + STRIDE_UNITS.speedNumber(s.avgSpeedKph, p);
-    els.spdPillSub.style.display = 'block';
+    setClassName(els.spdVal, 'stu-rp-val both');
+    setText(els.spdPillUnit, STRIDE_UNITS.speedUnit(p));
+    setText(els.spdPillSub, t('stu_avg_label') + ' ' + STRIDE_UNITS.speedNumber(s.avgSpeedKph, p));
+    setStyle(els.spdPillSub, 'display', 'block');
     lastSpdQuant = updateRuler(cache.spdTickNodes, els.spdPill, els.spdVal, els.spdUpZone, els.spdDownZone, spdFrac, spdText, false, lastSpdQuant);
-    els.spdRulerUnit.textContent = STRIDE_UNITS.speedUnit(p).toUpperCase();
+    setText(els.spdRulerUnit, STRIDE_UNITS.speedUnit(p).toUpperCase());
 
     // Compact floating phase banner (warmup / cooldown)
     if ((s.mode === 'warmup' || s.mode === 'cooldown') && !s.awaitingStart && s.phaseLeftSec > 0) {
       var isCd = s.mode === 'cooldown';
-      els.phaseBar.className = 'stu-phase-bar open' + (isCd ? ' cooldown' : '');
-      els.phaseTag.textContent = isCd ? t('phase_cooldown') : t('phase_warmup');
-      els.phaseTime.textContent = STRIDE_UNITS.mmss(s.phaseLeftSec);
+      setClassName(els.phaseBar, 'stu-phase-bar open' + (isCd ? ' cooldown' : ''));
+      setText(els.phaseTag, isCd ? t('phase_cooldown') : t('phase_warmup'));
+      setText(els.phaseTime, STRIDE_UNITS.mmss(s.phaseLeftSec));
     } else {
-      els.phaseBar.className = 'stu-phase-bar';
+      setClassName(els.phaseBar, 'stu-phase-bar');
     }
     if (els.btnCooldown) {
       var isMovingMode = (s.mode === 'warmup' || s.mode === 'running' || s.mode === 'cooldown');
       var showCooldown = isMovingMode && !s.awaitingStart && !s.dmk && (s.mode === 'cooldown' || hasProfileCooldown(p));
-      if (showCooldown) els.btnCooldown.classList.remove('hidden');
-      else els.btnCooldown.classList.add('hidden');
-      if (s.mode === 'cooldown') els.btnCooldown.classList.add('active');
-      else els.btnCooldown.classList.remove('active');
+      toggleClass(els.btnCooldown, 'hidden', !showCooldown);
+      toggleClass(els.btnCooldown, 'active', s.mode === 'cooldown');
     }
 
     // Stabilized HR zone tracker + continuous stint timer (resets on every zone entry)
@@ -1755,7 +1784,7 @@
       zoneStintSec = 0;
     }
     lastStintTickAt = now;
-    lastRenderArgs = { now: now, s: s, hr: hr, profile: p };
+    lastRenderArgs = { now: now, s: s, hr: hr, profile: p, elevDisp: elevDisp, elevUnitShort: elevUnitShort };
 
     // Sample curves every 2 s
     if (now - lastSampleAt >= SAMPLE_MS || lastSampleAt === 0) {
@@ -1774,42 +1803,14 @@
       updateMotionCharts(now);
     }
 
-    // Right card live readouts & Stats
-    var spdStr = STRIDE_UNITS.speedNumber(s.speedKph, p);
-    var spdU = STRIDE_UNITS.speedUnit(p);
-    var avgSpdStr = STRIDE_UNITS.speedNumber(s.avgSpeedKph, p);
-    var maxSpdStr = STRIDE_UNITS.speedNumber(s.maxSpeedKph, p);
-    var watts = STRIDE_HUD_COMMON.estimateWatts(s.speedKph, s.inclinePct);
+    // Right card live readouts & Stats (visible page only)
+    syncRightReadoutsDom(s, p, elevDisp, elevUnitShort);
 
-    els.cSpdVal.textContent = spdStr;
-    els.cSpdU.textContent = spdU;
-    els.cSpdAvg.textContent = t('stu_avg_label') + ' ' + avgSpdStr;
-    els.cIncVal.textContent = s.inclinePct.toFixed(1);
-    els.cIncMax.textContent = t('stu_max_label') + ' ' + s.maxInclinePct.toFixed(1) + '%';
-    els.cWatts.textContent = String(watts);
-
-    els.sSpdVal.textContent = spdStr + ' ' + spdU;
-    els.sSpdMeta.textContent = t('stu_avg_label') + ' ' + avgSpdStr + ' \u00b7 ' + t('stu_max_label') + ' ' + maxSpdStr;
-    els.sIncVal.textContent = s.inclinePct.toFixed(1) + ' %';
-    els.sIncMeta.textContent = t('stu_max_label') + ' ' + s.maxInclinePct.toFixed(1) + '% \u00b7 ' + t('stu_elev_short') + ' ' + elevDisp + ' ' + elevUnitShort;
-    els.sWatts.textContent = String(watts);
-
-    els.stWatts.textContent = String(watts);
-    els.stSpdUnit.textContent = spdU.toUpperCase();
-    els.stSpdAvg.textContent = avgSpdStr;
-    els.stSpdMax.textContent = maxSpdStr;
-    els.stIncUnit.textContent = '%';
-    els.stIncAvg.textContent = s.avgInclinePct.toFixed(1) + '%';
-    els.stIncMax.textContent = s.maxInclinePct.toFixed(1) + '%';
-    els.stHrUnit.textContent = 'BPM';
-    els.stHrAvg.textContent = s.avgPulseBpm > 0 ? String(s.avgPulseBpm) : '--';
-    els.stHrMax.textContent = s.maxPulseBpm > 0 ? String(s.maxPulseBpm) : '--';
-
-    // Sync HR cards & time-in-zone bars
+    // Sync HR cards & time-in-zone bars (visible pages only)
     syncHrAndStatsDom(now, s, hr, p);
 
     // Bottom left: physical console speed keypad pill (Console MPH)
-    els.bKeyMph.textContent = (s.selectedSpeedKph / STRIDE_UNITS.KM_PER_MI).toFixed(1);
+    setText(els.bKeyMph, (s.selectedSpeedKph / STRIDE_UNITS.KM_PER_MI).toFixed(1));
 
     if (overlays) overlays.update(s, p);
   }

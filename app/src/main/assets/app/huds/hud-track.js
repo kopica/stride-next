@@ -76,6 +76,11 @@
 
   function t(k, vars) { return global.STRIDE_I18N.t(k, vars); }
   function esc(s) { return global.STRIDE_I18N.esc(s); }
+  function setText(el, v) { STRIDE_HUD_COMMON.setText(el, v); }
+  function setStyle(el, p, v) { STRIDE_HUD_COMMON.setStyle(el, p, v); }
+  function setAttr(el, a, v) { STRIDE_HUD_COMMON.setAttr(el, a, v); }
+  function setClassName(el, c) { STRIDE_HUD_COMMON.setClassName(el, c); }
+  function toggleClass(el, c, on) { STRIDE_HUD_COMMON.toggleClass(el, c, on); }
 
   function hrBarPercent(bpm, forcedZoneIdx) {
     var pos = STRIDE_HUD_COMMON.hrZonePosition(hrTracker, bpm, forcedZoneIdx);
@@ -353,29 +358,29 @@
       var knobPct = Math.max(3.5, Math.min(96.5, bottomPct));
       var topPct = Math.max(10, Math.min(90, 100 - knobPct));
 
-      els.hcElevFill.style.height = knobPct.toFixed(1) + '%';
-      els.hcElevFill.style.backgroundColor = instCol;
-      els.hcElevFill.style.boxShadow = '0 0 12px ' + HZ.hexToRgba(instCol, 0.55);
-      els.hcElevFill.style.opacity = '1';
+      setStyle(els.hcElevFill, 'height', knobPct.toFixed(1) + '%');
+      setStyle(els.hcElevFill, 'backgroundColor', instCol);
+      setStyle(els.hcElevFill, 'boxShadow', '0 0 12px ' + HZ.hexToRgba(instCol, 0.55));
+      setStyle(els.hcElevFill, 'opacity', '1');
 
-      els.hcElevKnob.style.bottom = knobPct.toFixed(1) + '%';
-      els.hcElevKnob.style.borderColor = instCol;
-      els.hcElevKnob.style.backgroundColor = '#ffffff';
-      els.hcElevKnob.style.boxShadow = '0 0 14px ' + HZ.hexToRgba(instCol, 0.80);
-      els.hcElevKnob.style.opacity = '1';
+      setStyle(els.hcElevKnob, 'bottom', knobPct.toFixed(1) + '%');
+      setStyle(els.hcElevKnob, 'borderColor', instCol);
+      setStyle(els.hcElevKnob, 'backgroundColor', '#ffffff');
+      setStyle(els.hcElevKnob, 'boxShadow', '0 0 14px ' + HZ.hexToRgba(instCol, 0.80));
+      setStyle(els.hcElevKnob, 'opacity', '1');
 
-      els.hcElevCap.textContent = 'Z' + instZone.z;
-      els.hcElevCap.style.color = instCol;
+      setText(els.hcElevCap, 'Z' + instZone.z);
+      setStyle(els.hcElevCap, 'color', instCol);
 
-      els.hcDotVal.textContent = String(rawPulseBpm);
-      els.hcDotVal.style.top = topPct.toFixed(1) + '%';
-      els.hcDotVal.style.borderColor = HZ.hexToRgba(instCol, 0.50);
-      els.hcDotVal.style.opacity = '1';
+      setText(els.hcDotVal, String(rawPulseBpm));
+      setStyle(els.hcDotVal, 'top', topPct.toFixed(1) + '%');
+      setStyle(els.hcDotVal, 'borderColor', HZ.hexToRgba(instCol, 0.50));
+      setStyle(els.hcDotVal, 'opacity', '1');
       return;
     }
 
-    els.hcElevCap.textContent = '--';
-    els.hcElevCap.style.color = '#7d8394';
+    setText(els.hcElevCap, '--');
+    setStyle(els.hcElevCap, 'color', '#7d8394');
     if (hrSamples.length > 0) {
       var lastBpm = hrSamples[hrSamples.length - 1].bpm;
       var lPos = STRIDE_HUD_COMMON.hrZonePosition(hrTracker, lastBpm, null);
@@ -383,25 +388,25 @@
       var lKnob = Math.max(3.5, Math.min(96.5, lBottom));
       var lTop = Math.max(10, Math.min(90, 100 - lKnob));
 
-      els.hcElevFill.style.height = lKnob.toFixed(1) + '%';
-      els.hcElevFill.style.backgroundColor = '#6e7382';
-      els.hcElevFill.style.boxShadow = 'none';
-      els.hcElevFill.style.opacity = '0.65';
+      setStyle(els.hcElevFill, 'height', lKnob.toFixed(1) + '%');
+      setStyle(els.hcElevFill, 'backgroundColor', '#6e7382');
+      setStyle(els.hcElevFill, 'boxShadow', 'none');
+      setStyle(els.hcElevFill, 'opacity', '0.65');
 
-      els.hcElevKnob.style.bottom = lKnob.toFixed(1) + '%';
-      els.hcElevKnob.style.borderColor = '#6e7382';
-      els.hcElevKnob.style.backgroundColor = '#9aa0ae';
-      els.hcElevKnob.style.boxShadow = 'none';
-      els.hcElevKnob.style.opacity = '0.75';
+      setStyle(els.hcElevKnob, 'bottom', lKnob.toFixed(1) + '%');
+      setStyle(els.hcElevKnob, 'borderColor', '#6e7382');
+      setStyle(els.hcElevKnob, 'backgroundColor', '#9aa0ae');
+      setStyle(els.hcElevKnob, 'boxShadow', 'none');
+      setStyle(els.hcElevKnob, 'opacity', '0.75');
 
-      els.hcDotVal.textContent = '--';
-      els.hcDotVal.style.top = lTop.toFixed(1) + '%';
-      els.hcDotVal.style.borderColor = 'rgba(255,255,255,0.18)';
-      els.hcDotVal.style.opacity = '0.8';
+      setText(els.hcDotVal, '--');
+      setStyle(els.hcDotVal, 'top', lTop.toFixed(1) + '%');
+      setStyle(els.hcDotVal, 'borderColor', 'rgba(255,255,255,0.18)');
+      setStyle(els.hcDotVal, 'opacity', '0.8');
     } else {
-      els.hcElevFill.style.opacity = '0';
-      els.hcElevKnob.style.opacity = '0';
-      els.hcDotVal.style.opacity = '0';
+      setStyle(els.hcElevFill, 'opacity', '0');
+      setStyle(els.hcElevKnob, 'opacity', '0');
+      setStyle(els.hcDotVal, 'opacity', '0');
     }
   }
 
@@ -458,8 +463,8 @@
     if (els.hrChartView) els.hrChartView.style.display = isChart ? 'flex' : 'none';
     els.centerHint.textContent = isTrack ? t('tap_hr_zones') : (isHr ? t('tap_hr_chart') : t('tap_track'));
     if (isTrack && els.centerStage) {
-      els.centerStage.style.borderColor = '';
-      els.centerStage.style.boxShadow = '';
+      setStyle(els.centerStage, 'borderColor', '');
+      setStyle(els.centerStage, 'boxShadow', '');
     } else {
       if (isChart) updateHrZoneChart(hrSamples, Date.now());
       if (lastRenderArgs) {
@@ -488,52 +493,52 @@
       var glow08 = HZ.hexToRgba(zDef.color, 0.08);
 
       if (centerMode === 'hr') {
-        els.hzBpm.textContent = String(hr.displayBpm);
-        els.hzPct.textContent = pctRes.text;
-        els.hzMarker.className = 'hz-marker';
-        els.hzMarker.style.left = hrBarPercent(hr.displayBpm, zIdx).toFixed(1) + '%';
-        els.hzMarkerVal.textContent = String(hr.displayBpm);
-        els.hzBadgeName.textContent = badgeLabel;
-        els.hzBadgeTime.textContent = badgeTime;
-        els.hzBadge.style.borderColor = zDef.color;
-        els.hzBadge.style.color = zDef.color;
+        setText(els.hzBpm, String(hr.displayBpm));
+        setText(els.hzPct, pctRes.text);
+        setClassName(els.hzMarker, 'hz-marker');
+        setStyle(els.hzMarker, 'left', hrBarPercent(hr.displayBpm, zIdx).toFixed(1) + '%');
+        setText(els.hzMarkerVal, String(hr.displayBpm));
+        setText(els.hzBadgeName, badgeLabel);
+        setText(els.hzBadgeTime, badgeTime);
+        setStyle(els.hzBadge, 'borderColor', zDef.color);
+        setStyle(els.hzBadge, 'color', zDef.color);
       } else if (centerMode === 'hr_chart') {
-        els.hcBpm.textContent = String(hr.displayBpm);
-        els.hcPct.textContent = pctRes.text;
-        els.hcBadgeName.textContent = badgeLabel;
-        els.hcBadgeTime.textContent = badgeTime;
-        els.hcBadge.style.borderColor = zDef.color;
-        els.hcBadge.style.color = zDef.color;
-        els.hcBadge.style.boxShadow = '0 0 18px ' + glow26;
-        els.hcPlot.style.borderColor = zDef.color;
-        els.hcPlot.style.boxShadow = '0 0 16px ' + glow22 + ', inset 0 0 12px ' + glow08;
+        setText(els.hcBpm, String(hr.displayBpm));
+        setText(els.hcPct, pctRes.text);
+        setText(els.hcBadgeName, badgeLabel);
+        setText(els.hcBadgeTime, badgeTime);
+        setStyle(els.hcBadge, 'borderColor', zDef.color);
+        setStyle(els.hcBadge, 'color', zDef.color);
+        setStyle(els.hcBadge, 'boxShadow', '0 0 18px ' + glow26);
+        setStyle(els.hcPlot, 'borderColor', zDef.color);
+        setStyle(els.hcPlot, 'boxShadow', '0 0 16px ' + glow22 + ', inset 0 0 12px ' + glow08);
       }
-      els.centerStage.style.borderColor = zDef.color;
-      els.centerStage.style.boxShadow = '0 0 24px ' + glow26 + ', inset 0 0 20px ' + glow11;
+      setStyle(els.centerStage, 'borderColor', zDef.color);
+      setStyle(els.centerStage, 'boxShadow', '0 0 24px ' + glow26 + ', inset 0 0 20px ' + glow11);
     } else {
       var lostPct = HZ.displayPercent(0, hrTracker.config, profile && profile.language);
       if (centerMode === 'hr') {
-        els.hzBpm.textContent = '--';
-        els.hzPct.textContent = '--' + lostPct.suffix;
-        els.hzMarker.className = 'hz-marker lost';
-        els.hzMarkerVal.textContent = '--';
-        els.hzBadgeName.textContent = t('hz_zone_prefix') + ' --';
-        els.hzBadgeTime.textContent = '--:--';
-        els.hzBadge.style.borderColor = 'rgba(255,255,255,0.16)';
-        els.hzBadge.style.color = 'rgba(245,246,248,0.48)';
+        setText(els.hzBpm, '--');
+        setText(els.hzPct, '--' + lostPct.suffix);
+        setClassName(els.hzMarker, 'hz-marker lost');
+        setText(els.hzMarkerVal, '--');
+        setText(els.hzBadgeName, t('hz_zone_prefix') + ' --');
+        setText(els.hzBadgeTime, '--:--');
+        setStyle(els.hzBadge, 'borderColor', 'rgba(255,255,255,0.16)');
+        setStyle(els.hzBadge, 'color', 'rgba(245,246,248,0.48)');
       } else if (centerMode === 'hr_chart') {
-        els.hcBpm.textContent = '--';
-        els.hcPct.textContent = '--' + lostPct.suffix;
-        els.hcBadgeName.textContent = t('hz_zone_prefix') + ' --';
-        els.hcBadgeTime.textContent = '--:--';
-        els.hcBadge.style.borderColor = 'rgba(255,255,255,0.16)';
-        els.hcBadge.style.color = 'rgba(245,246,248,0.48)';
-        els.hcBadge.style.boxShadow = 'none';
-        els.hcPlot.style.borderColor = 'rgba(255,255,255,0.10)';
-        els.hcPlot.style.boxShadow = '';
+        setText(els.hcBpm, '--');
+        setText(els.hcPct, '--' + lostPct.suffix);
+        setText(els.hcBadgeName, t('hz_zone_prefix') + ' --');
+        setText(els.hcBadgeTime, '--:--');
+        setStyle(els.hcBadge, 'borderColor', 'rgba(255,255,255,0.16)');
+        setStyle(els.hcBadge, 'color', 'rgba(245,246,248,0.48)');
+        setStyle(els.hcBadge, 'boxShadow', 'none');
+        setStyle(els.hcPlot, 'borderColor', 'rgba(255,255,255,0.10)');
+        setStyle(els.hcPlot, 'boxShadow', '');
       }
-      els.centerStage.style.borderColor = 'rgba(255,255,255,0.12)';
-      els.centerStage.style.boxShadow = '';
+      setStyle(els.centerStage, 'borderColor', 'rgba(255,255,255,0.12)');
+      setStyle(els.centerStage, 'boxShadow', '');
     }
 
     var totalZoneSec = 0;
@@ -544,39 +549,27 @@
       var secVal = zoneSecs[zi] || 0;
       var secStr = STRIDE_HUD_COMMON.formatMmssPad(secVal);
       if (centerMode === 'hr') {
-        if (cache.segNodes[zi]) {
-          if (isAct) cache.segNodes[zi].classList.add('active');
-          else cache.segNodes[zi].classList.remove('active');
-        }
+        toggleClass(cache.segNodes[zi], 'active', isAct);
         if (cache.lblNodes[zi]) {
-          if (cache.lblNameSpans[zi]) cache.lblNameSpans[zi].textContent = isAct ? (' ' + zones[zi].label.toUpperCase()) : '';
-          if (isAct) cache.lblNodes[zi].classList.add('active');
-          else cache.lblNodes[zi].classList.remove('active');
+          setText(cache.lblNameSpans[zi], isAct ? (' ' + zones[zi].label.toUpperCase()) : '');
+          toggleClass(cache.lblNodes[zi], 'active', isAct);
         }
         if (cache.tmNodes[zi]) {
           if (cache.tmVals[zi]) {
-            cache.tmVals[zi].textContent = secStr;
-            cache.tmVals[zi].style.color = isAct ? zones[zi].color : '';
+            setText(cache.tmVals[zi], secStr);
+            setStyle(cache.tmVals[zi], 'color', isAct ? zones[zi].color : '');
           }
           if (cache.tmFills[zi]) {
             var pctFill = totalZoneSec > 0 ? Math.round((secVal / totalZoneSec) * 100) : 0;
             if (secVal > 0 && pctFill < 6) pctFill = 6;
-            cache.tmFills[zi].style.width = pctFill + '%';
+            setStyle(cache.tmFills[zi], 'width', pctFill + '%');
           }
-          if (isAct) cache.tmNodes[zi].classList.add('active');
-          else cache.tmNodes[zi].classList.remove('active');
+          toggleClass(cache.tmNodes[zi], 'active', isAct);
         }
       } else if (centerMode === 'hr_chart') {
-        if (cache.hcTmVals[zi]) {
-          cache.hcTmVals[zi].textContent = secStr;
-        }
-        if (cache.hcZRowNodes[zi]) {
-          if (isAct) cache.hcZRowNodes[zi].classList.add('active');
-          else cache.hcZRowNodes[zi].classList.remove('active');
-        }
-        if (cache.hcBandNodes[zi]) {
-          cache.hcBandNodes[zi].setAttribute('fill-opacity', isAct ? '0.30' : '0.10');
-        }
+        setText(cache.hcTmVals[zi], secStr);
+        toggleClass(cache.hcZRowNodes[zi], 'active', isAct);
+        setAttr(cache.hcBandNodes[zi], 'fill-opacity', isAct ? '0.30' : '0.10');
       }
     }
 
@@ -586,11 +579,11 @@
       for (var ri = 0; ri < cache.hcRangeBtns.length; ri++) {
         var rBtn = cache.hcRangeBtns[ri];
         if (rBtn.classList.contains('on') && rangeCol) {
-          rBtn.style.borderColor = HZ.hexToRgba(rangeCol, 0.65);
-          rBtn.style.backgroundColor = HZ.hexToRgba(rangeCol, 0.18);
+          setStyle(rBtn, 'borderColor', HZ.hexToRgba(rangeCol, 0.65));
+          setStyle(rBtn, 'backgroundColor', HZ.hexToRgba(rangeCol, 0.18));
         } else {
-          rBtn.style.borderColor = '';
-          rBtn.style.backgroundColor = '';
+          setStyle(rBtn, 'borderColor', '');
+          setStyle(rBtn, 'backgroundColor', '');
         }
       }
     }
@@ -613,15 +606,11 @@
       var isWarn = bi === warnBoundIdx;
       var show = flanksActive || isWarn;
       if (centerMode === 'hr' && cache.boundNodes[bi]) {
-        if (show) cache.boundNodes[bi].classList.add('show');
-        else cache.boundNodes[bi].classList.remove('show');
-        if (isWarn) cache.boundNodes[bi].classList.add('warn-pulse');
-        else cache.boundNodes[bi].classList.remove('warn-pulse');
+        toggleClass(cache.boundNodes[bi], 'show', show);
+        toggleClass(cache.boundNodes[bi], 'warn-pulse', isWarn);
       } else if (centerMode === 'hr_chart' && cache.hcPillNodes[bi]) {
-        if (show) cache.hcPillNodes[bi].classList.add('show');
-        else cache.hcPillNodes[bi].classList.remove('show');
-        if (isWarn) cache.hcPillNodes[bi].classList.add('warn-pulse');
-        else cache.hcPillNodes[bi].classList.remove('warn-pulse');
+        toggleClass(cache.hcPillNodes[bi], 'show', show);
+        toggleClass(cache.hcPillNodes[bi], 'warn-pulse', isWarn);
       }
     }
   }
@@ -1023,30 +1012,30 @@
     }
 
     // Incline
-    els.incVal.textContent = s.inclinePct.toFixed(1);
-    els.incSub.textContent = t('target') + ' ' + s.targetInclinePct.toFixed(1) + '%';
+    setText(els.incVal, s.inclinePct.toFixed(1));
+    setText(els.incSub, t('target') + ' ' + s.targetInclinePct.toFixed(1) + '%');
 
     // Speed / Pace / Both
     var modeSpd = (p && p.speedMode) || 'speed';
     if (modeSpd === 'both') {
-      els.spdLbl.textContent = t('speed') + ' \u00b7 ' + t('pace');
-      els.spdStack.style.display = 'none';
-      els.spdSub.style.display = 'none';
-      els.spdBoth.style.display = 'flex';
-      els.bothSpd.textContent = STRIDE_UNITS.speedNumber(s.speedKph, p);
-      els.bothSpdU.textContent = STRIDE_UNITS.speedUnit(p);
-      els.bothPace.textContent = STRIDE_UNITS.paceNumber(s.speedKph, p);
-      els.bothPaceU.textContent = STRIDE_UNITS.paceUnit(p);
+      setText(els.spdLbl, t('speed') + ' \u00b7 ' + t('pace'));
+      setStyle(els.spdStack, 'display', 'none');
+      setStyle(els.spdSub, 'display', 'none');
+      setStyle(els.spdBoth, 'display', 'flex');
+      setText(els.bothSpd, STRIDE_UNITS.speedNumber(s.speedKph, p));
+      setText(els.bothSpdU, STRIDE_UNITS.speedUnit(p));
+      setText(els.bothPace, STRIDE_UNITS.paceNumber(s.speedKph, p));
+      setText(els.bothPaceU, STRIDE_UNITS.paceUnit(p));
     } else {
       var dsp = STRIDE_UNITS.displaySpeed(s.speedKph, p);
-      els.spdLbl.textContent = dsp.isPace ? t('pace') : t('speed');
-      els.spdStack.style.display = 'flex';
-      els.spdSub.style.display = '';
-      els.spdBoth.style.display = 'none';
-      els.spdVal.textContent = dsp.primary;
-      els.spdVal.className = 'trk-val' + (dsp.isPace ? ' pace' : '');
-      els.spdUnit.textContent = dsp.unit;
-      els.spdSub.textContent = dsp.secondary;
+      setText(els.spdLbl, dsp.isPace ? t('pace') : t('speed'));
+      setStyle(els.spdStack, 'display', 'flex');
+      setStyle(els.spdSub, 'display', '');
+      setStyle(els.spdBoth, 'display', 'none');
+      setText(els.spdVal, dsp.primary);
+      setClassName(els.spdVal, 'trk-val' + (dsp.isPace ? ' pace' : ''));
+      setText(els.spdUnit, dsp.unit);
+      setText(els.spdSub, dsp.secondary);
     }
 
     // Stabilized HR zone & timer accumulation
@@ -1091,10 +1080,10 @@
       var frac = trackGeom.lapFraction(s.distanceM);
       var dash = trackGeom.dashFraction(frac);
       var pt = trackGeom.atFraction(frac);
-      els.laps.textContent = String(laps);
-      els.progPath.setAttribute('stroke-dasharray', dash.toFixed(1) + ' 1000');
-      els.dot.setAttribute('cx', pt.x.toFixed(1));
-      els.dot.setAttribute('cy', pt.y.toFixed(1));
+      setText(els.laps, String(laps));
+      setAttr(els.progPath, 'stroke-dasharray', dash.toFixed(1) + ' 1000');
+      setAttr(els.dot, 'cx', pt.x.toFixed(1));
+      setAttr(els.dot, 'cy', pt.y.toFixed(1));
     } else {
       syncHrCardsDom(now, hr, p, s.pulseBpm);
     }
@@ -1102,25 +1091,25 @@
     // Warm-up / Cool-down phase view
     if ((s.mode === 'warmup' || s.mode === 'cooldown') && !s.awaitingStart && s.phaseLeftSec > 0) {
       var isCd = s.mode === 'cooldown';
-      els.phaseBox.className = 'trk-phase open' + (isCd ? ' cooldown' : '');
-      els.phaseName.textContent = isCd ? t('phase_cooldown') : t('phase_warmup');
-      els.phaseClock.textContent = STRIDE_UNITS.mmss(s.phaseLeftSec);
-      els.phaseNote.textContent = isCd ? t('phase_cooldown_skip') : t('phase_warmup_skip');
+      setClassName(els.phaseBox, 'trk-phase open' + (isCd ? ' cooldown' : ''));
+      setText(els.phaseName, isCd ? t('phase_cooldown') : t('phase_warmup'));
+      setText(els.phaseClock, STRIDE_UNITS.mmss(s.phaseLeftSec));
+      setText(els.phaseNote, isCd ? t('phase_cooldown_skip') : t('phase_warmup_skip'));
     } else {
-      els.phaseBox.className = 'trk-phase';
+      setClassName(els.phaseBox, 'trk-phase');
     }
 
     // Bottom 4 metrics + Watts
     var dist = STRIDE_UNITS.distance(s.distanceM, p);
-    els.mTime.textContent = STRIDE_UNITS.mmss(s.elapsedSec);
-    els.mDist.textContent = dist.value;
-    els.mDistUnit.textContent = dist.unit;
-    els.mHr.textContent = hr.hasHr ? String(hr.displayBpm || s.pulseBpm) : '--';
-    els.mWatts.textContent = String(STRIDE_HUD_COMMON.estimateWatts(s.speedKph, s.inclinePct));
+    setText(els.mTime, STRIDE_UNITS.mmss(s.elapsedSec));
+    setText(els.mDist, dist.value);
+    setText(els.mDistUnit, dist.unit);
+    setText(els.mHr, hr.hasHr ? String(hr.displayBpm || s.pulseBpm) : '--');
+    setText(els.mWatts, String(STRIDE_HUD_COMMON.estimateWatts(s.speedKph, s.inclinePct)));
 
     // Bottom 2 target bubbles (Speed intentionally in MPH matching physical console keys)
-    els.selMphNum.textContent = (s.selectedSpeedKph / STRIDE_UNITS.KM_PER_MI).toFixed(1);
-    els.selIncNum.textContent = s.targetInclinePct.toFixed(1);
+    setText(els.selMphNum, (s.selectedSpeedKph / STRIDE_UNITS.KM_PER_MI).toFixed(1));
+    setText(els.selIncNum, s.targetInclinePct.toFixed(1));
 
     // Fan
     STRIDE_HUD_COMMON.updateFan(els.btnFan, s.fanLevel);
