@@ -1023,22 +1023,3 @@ button.down { transform: scale(.96); -webkit-transform: scale(.96); }
   align-items: center;
 }
 .ps-swatches .kb-swatch { margin-right: 0; margin-left: 10px; }
-
-/* ---- Minimal Fallback Workout / Summary (replaced in Step 5) ------------ */
-.v2-center-box {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 36px;
-}
-.v2-hero-btn {
-  margin-top: 28px;
-  min-width: 380px;
-  height: 84px;
-  border-radius: 28px;
-  font-size: 22px;
-  letter-spacing: .1em;
-}

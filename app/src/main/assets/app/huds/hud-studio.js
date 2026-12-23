@@ -10,8 +10,8 @@
        threshold lines, live BPM dot, and segmented vertical right gauge
      * Right (`Vitesse & Pente`, 3 pages): Combined overlay graph <-> Stacked
        Speed/Incline graphs <-> Statistics & Power (Watts, avg/max, time in zones)
-   - Bottom row: two separate pills on the left (Console MPH / Pente %) and
-     standalone red STOP pill anchored at bottom-right
+   - Bottom row: Console MPH pill + conditional Cool Down pill on the left, and
+     standalone red PAUSE pill anchored at bottom-right
    Pure ES5 for Android 7.0 (Chromium 51).
    =========================================================================== */
 (function (global) {
@@ -1672,7 +1672,7 @@
       syncCardPages();
     });
 
-    // Safe controls (PAUSE, COOL DOWN, invisible above/below ruler step zones, Speed/Pace toggle on footer, Phase Skip)
+    // Safe controls (PAUSE, COOL DOWN, invisible above/below ruler step zones, Phase Skip)
     (STRIDE_TOUCH.tapInstant || STRIDE_TOUCH.tap)(els.btnStop, function () { actions.pause(); });
     STRIDE_TOUCH.tap(els.btnCooldown, function () {
       if (els.btnCooldown.classList.contains('active')) return;

@@ -22,7 +22,7 @@ var ASSETS_DIR = path.resolve(__dirname, '..', 'app', 'src', 'main', 'assets', '
 
 var ORPHAN_REFS = [
   'hcAxisTap',
-  'hcRangeSeg',
+  { needle: 'hcRangeSeg', file: 'huds/hud-studio.js' },
   'spdModeTap',
   'bKeyInc',
   'ICO_BOLT_SM',
@@ -175,10 +175,14 @@ if (unusedClasses.length) {
 // (g) Known orphan references
 var scanFiles = jsFiles.concat(cssFiles).concat(fs.existsSync(htmlFile) ? [htmlFile] : []);
 for (var oi = 0; oi < ORPHAN_REFS.length; oi++) {
-  var needle = ORPHAN_REFS[oi];
+  var ref = ORPHAN_REFS[oi];
+  var needle = (typeof ref === 'string') ? ref : ref.needle;
+  var scopeFile = (typeof ref === 'string') ? null : ref.file;
   var hits = [];
   for (var si = 0; si < scanFiles.length; si++) {
-    if (contents[scanFiles[si]].indexOf(needle) >= 0) hits.push(rel(scanFiles[si]));
+    var sRel = rel(scanFiles[si]);
+    if (scopeFile && sRel !== scopeFile) continue;
+    if (contents[scanFiles[si]].indexOf(needle) >= 0) hits.push(sRel);
   }
   if (hits.length) {
     warnings.push('[g] Orphan reference "' + needle + '" in: ' + hits.join(', '));

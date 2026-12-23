@@ -2107,32 +2107,6 @@
   background: rgba(255, 255, 255, 0.2);
   border-color: rgba(255, 255, 255, 0.34);
 }
-.stu-range-seg {
-  display: flex;
-  align-items: center;
-  padding: 2px;
-  border-radius: 999px;
-  background: rgba(24, 27, 34, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  flex: none;
-}
-.stu-range-btn {
-  border: none;
-  background: transparent;
-  color: #cfd4dc;
-  font-size: 12px;
-  font-weight: 700;
-  padding: 5px 11px;
-  border-radius: 999px;
-  margin-left: 2px;
-  white-space: nowrap;
-  -webkit-font-feature-settings: "tnum"; font-feature-settings: "tnum"; font-variant-numeric: tabular-nums;
-}
-.stu-range-btn:first-child { margin-left: 0; }
-.stu-range-btn.on {
-  background: rgba(255, 255, 255, 0.22);
-  color: #ffffff;
-}
 
 /* ---- Card 1, Page 2: HR Curve (Hierarchical header + Segmented bar + Area chart) ---- */
 .stu-hc-top3 {
@@ -2182,23 +2156,6 @@
   flex: none;
   white-space: nowrap;
   -webkit-font-feature-settings: "tnum"; font-feature-settings: "tnum"; font-variant-numeric: tabular-nums;
-}
-.stu-hc-zbadge {
-  margin-left: 8px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: .04em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 124px;
-  align-items: center;
-  transition: color 300ms ease, border-color 300ms ease, background-color 300ms ease;
-  -webkit-transition: color 300ms ease, border-color 300ms ease, background-color 300ms ease;
 }
 .stu-hc-mid-val {
   font-size: 40px;
@@ -2341,42 +2298,6 @@
   color: rgba(255, 255, 255, 0.72);
   font-weight: 600;
 }
-.stu-hc-rbound {
-  position: absolute;
-  right: 8px;
-  transform: translateY(-50%);
-  -webkit-transform: translateY(-50%);
-  font-size: 12.5px;
-  font-weight: 600;
-  color: rgba(255, 255, 255, 0.52);
-  opacity: 0;
-  white-space: nowrap;
-  -webkit-font-feature-settings: "tnum"; font-feature-settings: "tnum"; font-variant-numeric: tabular-nums;
-  transition: opacity 220ms ease;
-  -webkit-transition: opacity 220ms ease;
-}
-.stu-hc-rbound.show { opacity: 1; }
-.stu-hc-rbound.warn-pulse {
-  color: #ff9f0a;
-  animation: hzAmberPulse 1.2s ease-in-out infinite;
-  -webkit-animation: hzAmberPulse 1.2s ease-in-out infinite;
-}
-.stu-hc-livebpm {
-  position: absolute;
-  right: 8px;
-  top: 50%;
-  transform: translateY(-50%);
-  -webkit-transform: translateY(-50%);
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1;
-  opacity: 0;
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
-  white-space: nowrap;
-  -webkit-font-feature-settings: "tnum"; font-feature-settings: "tnum"; font-variant-numeric: tabular-nums;
-  transition: top 180ms ease, color 240ms ease, opacity 180ms ease;
-  -webkit-transition: top 180ms ease, color 240ms ease, opacity 180ms ease;
-}
 
 .stu-velev {
   width: 28px;
@@ -2428,43 +2349,6 @@
   opacity: 0;
   transition: bottom 180ms ease, border-color 180ms ease, box-shadow 180ms ease, opacity 180ms ease;
   -webkit-transition: bottom 180ms ease, border-color 180ms ease, box-shadow 180ms ease, opacity 180ms ease;
-}
-
-.stu-axis-btn {
-  flex: none;
-  width: 100%;
-  height: 36px;
-  margin-top: 8px;
-  padding: 0 12px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  background: rgba(255, 255, 255, 0.03);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
-}
-.stu-axis-btn.down {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.24);
-}
-.stu-axis-hc {
-  font-size: 14px;
-  font-weight: 600;
-  color: #94A3B8;
-  margin-right: 14px;
-}
-.stu-axis-chip {
-  flex: none;
-  padding: 3px 11px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
-  color: #E2E8F0;
-  font-size: 12.5px;
-  font-weight: 700;
-  letter-spacing: .04em;
-  white-space: nowrap;
 }
 
 /* ---- Card 2, Page 1 & 2: Speed & Incline Charts ------------------------ */
@@ -2617,15 +2501,6 @@
   margin-right: 12px;
   -webkit-font-feature-settings: "tnum"; font-feature-settings: "tnum"; font-variant-numeric: tabular-nums;
 }
-.stu-chart-stat {
-  flex: none;
-  font-size: 13.5px;
-  font-weight: 700;
-  color: #e4e8ef;
-  white-space: nowrap;
-  -webkit-font-feature-settings: "tnum"; font-feature-settings: "tnum"; font-variant-numeric: tabular-nums;
-}
-
 /* ---- Card 2, Page 3: Statistics & Power -------------------------------- */
 .stu-st-top {
   flex: none;
