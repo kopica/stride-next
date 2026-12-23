@@ -2775,6 +2775,9 @@
   color: #7dd3fc;
   opacity: 0.78;
 }
+.stu-cd-btn.hidden {
+  display: none;
+}
 .stu-stop-btn {
   width: 152px;
   height: 58px;

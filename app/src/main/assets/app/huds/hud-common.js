@@ -576,10 +576,11 @@
     var optimisticResumeKph = null;
     var resumeLockUntil = 0;
     var pauseOpen = false;
-    var limits = STRIDE_BRIDGE.boardLimits();
+    var limits = readBoardLimits(true);
 
     function adjustResume(sign, isCoarse) {
       if (!pauseOpen || !lastState || !lastProfile) return;
+      limits = readBoardLimits(false);
       var steps = STRIDE_UNITS.speedStepsKph(lastProfile);
       var delta = sign * (isCoarse ? steps.coarse : steps.fine);
       var base = (optimisticResumeKph != null && Date.now() < resumeLockUntil)
@@ -607,6 +608,7 @@
       update: function (s, profile) {
         lastState = s;
         lastProfile = profile;
+        limits = readBoardLimits(false, s.boardOk);
 
         if (s.awaitingStart && s.startInSec > 0) {
           cdTitleEl.textContent = isResumingRamp(s.ramping) ? t('phase_resuming') : t('phase_starting');
@@ -643,9 +645,43 @@
     };
   }
 
+  var BOARD_LIMITS_TTL_MS = 8000;
+  var cachedBoardLimits = null;
+  var cachedBoardLimitsAt = 0;
+  var lastLimitsBoardOk = false;
+
+  /** Reads hardware limits from the bridge with a short cache and instant refresh on boardOk rising edge. */
+  function readBoardLimits(force, boardOk) {
+    var now = Date.now();
+    var becameOk = (boardOk === true && !lastLimitsBoardOk);
+    if (boardOk !== undefined) lastLimitsBoardOk = !!boardOk;
+    if (!cachedBoardLimits || force || becameOk || (now - cachedBoardLimitsAt >= BOARD_LIMITS_TTL_MS)) {
+      var raw = (global.STRIDE_BRIDGE && global.STRIDE_BRIDGE.boardLimits)
+        ? (global.STRIDE_BRIDGE.boardLimits() || {})
+        : {};
+      var rawMinKph = Number(raw.minKph);
+      var minKph = (!isNaN(rawMinKph) && rawMinKph > 0) ? rawMinKph : 1.6;
+      var rawMaxKph = Number(raw.maxKph);
+      var maxKph = (!isNaN(rawMaxKph) && rawMaxKph > minKph) ? rawMaxKph : Math.max(16.0, minKph + 1);
+      var rawMinG = Number(raw.minGrade);
+      var minGrade = (raw.minGrade != null && !isNaN(rawMinG)) ? rawMinG : 0.0;
+      var rawMaxG = Number(raw.maxGrade);
+      var maxGrade = (raw.maxGrade != null && !isNaN(rawMaxG) && rawMaxG > minGrade) ? rawMaxG : (minGrade + 10.0);
+      cachedBoardLimits = {
+        minKph: minKph,
+        maxKph: maxKph,
+        minGrade: minGrade,
+        maxGrade: maxGrade,
+        sig: minKph.toFixed(2) + '|' + maxKph.toFixed(2) + '|' + minGrade.toFixed(2) + '|' + maxGrade.toFixed(2)
+      };
+      cachedBoardLimitsAt = now;
+    }
+    return cachedBoardLimits;
+  }
+
   /** Builds dynamic quick-speed buttons strictly inside `[minKph..maxKph]` in the person's units. */
-  function buildSpeedPresets(container, profile, actions) {
-    var lim = STRIDE_BRIDGE.boardLimits();
+  function buildSpeedPresets(container, profile, actions, limitsOverride) {
+    var lim = limitsOverride || readBoardLimits(true);
     var presets = STRIDE_UNITS.quickSpeedPresets(lim.minKph, lim.maxKph, profile);
     container.innerHTML = '';
     var buttons = [];
@@ -684,6 +720,7 @@
     smoothHrSeries: smoothHrSeries,
     buildTrendPath: buildTrendPath,
     attachOverlays: attachOverlays,
+    readBoardLimits: readBoardLimits,
     buildSpeedPresets: buildSpeedPresets,
     highlightPreset: highlightPreset
   };

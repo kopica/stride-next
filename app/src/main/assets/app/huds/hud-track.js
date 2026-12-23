@@ -23,6 +23,9 @@
   var currentProfile = null;
   var centerMode = 'track'; // 'track' | 'hr' | 'hr_chart'
   var boardMinGrade = 0;
+  var boardMaxGrade = 10;
+  var boardMaxKph = 16;
+  var lastLimitsSig = '';
 
   // Rolling 10-minute history for side/sparkline charts (300 points max)
   // Full session HR history kept for 10m / 30m / all hr_chart (up to 6 hours)
@@ -729,9 +732,13 @@
     longPressConsumed = false;
     lastSampleAt = 0;
     lastRenderArgs = null;
+    lastLimitsSig = '';
 
-    var lim = STRIDE_BRIDGE.boardLimits();
-    boardMinGrade = Math.min(0, Number(lim.minGrade) || 0);
+    var lim = STRIDE_HUD_COMMON.readBoardLimits(true);
+    boardMinGrade = Math.min(0, lim.minGrade);
+    boardMaxGrade = Math.max(10, lim.maxGrade);
+    boardMaxKph = Math.max(10, lim.maxKph);
+    lastLimitsSig = lim.sig;
 
     hrTracker = STRIDE_HUD_COMMON.createHrTracker(p);
     var hzParts = buildHrCardParts();
@@ -913,12 +920,12 @@
             '<div class="trk-lbl" data-el="spdLbl">' + esc(t('speed')) + '</div>' +
             '<div class="trk-spd-stack" data-el="spdStack">' +
               '<div class="trk-val" data-el="spdVal">0.0</div>' +
-              '<div class="trk-unit spd" data-el="spdUnit">km/h</div>' +
+              '<div class="trk-unit spd" data-el="spdUnit">' + esc(STRIDE_UNITS.speedUnit(p)) + '</div>' +
             '</div>' +
             '<div class="trk-sub" data-el="spdSub">--:--</div>' +
             '<div class="trk-both-box" data-el="spdBoth" style="display:none">' +
-              '<div class="trk-both-row"><span class="trk-both-val" data-el="bothSpd">0.0</span><span class="trk-both-u" data-el="bothSpdU">km/h</span></div>' +
-              '<div class="trk-both-row"><span class="trk-both-val pace" data-el="bothPace">--:--</span><span class="trk-both-u" data-el="bothPaceU">min/km</span></div>' +
+              '<div class="trk-both-row"><span class="trk-both-val" data-el="bothSpd">0.0</span><span class="trk-both-u" data-el="bothSpdU">' + esc(STRIDE_UNITS.speedUnit(p)) + '</span></div>' +
+              '<div class="trk-both-row"><span class="trk-both-val pace" data-el="bothPace">--:--</span><span class="trk-both-u" data-el="bothPaceU">' + esc(STRIDE_UNITS.paceUnit(p)) + '</span></div>' +
             '</div>' +
             '<div class="trk-chart">' +
               '<svg viewBox="0 0 228 64" preserveAspectRatio="none">' +
@@ -941,7 +948,7 @@
       /* 4-METRIC STRIP (Temps, Distance, Cardio, Puissance) */
       '<div class="trk-strip trk-strip-4">' +
         '<div class="trk-metric"><div class="trk-metric-k">' + esc(t('elapsed')) + '</div><div class="trk-metric-v" data-el="mTime">0:00</div></div>' +
-        '<div class="trk-metric"><div class="trk-metric-k">' + esc(t('distance')) + '</div><div class="trk-metric-v"><span data-el="mDist">0.00</span><small data-el="mDistUnit">km</small></div></div>' +
+        '<div class="trk-metric"><div class="trk-metric-k">' + esc(t('distance')) + '</div><div class="trk-metric-v"><span data-el="mDist">0.00</span><small data-el="mDistUnit">' + esc(STRIDE_UNITS.distance(0, p).unit) + '</small></div></div>' +
         '<div class="trk-metric hr"><div class="trk-metric-k">\u2665 ' + esc(t('heart_rate')) + '</div><div class="trk-metric-v"><span data-el="mHr">--</span><small>bpm</small></div></div>' +
         '<div class="trk-metric pwr"><div class="trk-metric-k">' + esc(t('power')) + '</div><div class="trk-metric-v"><span data-el="mWatts">0</span><small>W</small></div></div>' +
       '</div>' +
@@ -1075,8 +1082,8 @@
     });
     applyCenterMode();
 
-    updateSparkline([], 0, 12, els.spdLine, els.spdArea, els.spdDot, 228, 64);
-    updateSparkline([], boardMinGrade, 10, els.incLine, els.incArea, els.incDot, 228, 64);
+    updateSparkline([], 0, boardMaxKph, els.spdLine, els.spdArea, els.spdDot, 228, 64);
+    updateSparkline([], boardMinGrade, boardMaxGrade, els.incLine, els.incArea, els.incDot, 228, 64);
     updateSparkline([], 60, hrTracker.maxHr, els.hzLine, els.hzArea, null, 240, 52);
     overlays = STRIDE_HUD_COMMON.attachOverlays(root, actions);
   }
@@ -1090,6 +1097,15 @@
     var now = Date.now();
 
     STRIDE_HUD_COMMON.updateHeader(els, s, g);
+
+    var lim = STRIDE_HUD_COMMON.readBoardLimits(false, s.boardOk);
+    var limitsChanged = (lim.sig !== lastLimitsSig);
+    if (limitsChanged) {
+      boardMinGrade = Math.min(0, lim.minGrade);
+      boardMaxGrade = Math.max(10, lim.maxGrade);
+      boardMaxKph = Math.max(10, lim.maxKph);
+      lastLimitsSig = lim.sig;
+    }
 
     // Incline
     els.incVal.textContent = s.inclinePct.toFixed(1);
@@ -1123,6 +1139,7 @@
     lastRenderArgs = { now: now, hr: hr, profile: p, rawBpm: s.pulseBpm };
 
     // Sample progress charts every 2 seconds (skip speed/incline zeros during pause/DMK)
+    var motionSparkUpdated = false;
     if (now - lastSampleAt >= SAMPLE_MS || lastSampleAt === 0) {
       lastSampleAt = now;
       if (s.isMoving && !s.awaitingStart && !s.dmk) {
@@ -1130,8 +1147,9 @@
         inclineSamples.push(s.inclinePct);
         if (speedSamples.length > MAX_SAMPLES) speedSamples.shift();
         if (inclineSamples.length > MAX_SAMPLES) inclineSamples.shift();
-        updateSparkline(speedSamples, 0, 14, els.spdLine, els.spdArea, els.spdDot, 228, 64);
-        updateSparkline(inclineSamples, boardMinGrade, 10, els.incLine, els.incArea, els.incDot, 228, 64);
+        updateSparkline(speedSamples, 0, boardMaxKph, els.spdLine, els.spdArea, els.spdDot, 228, 64);
+        updateSparkline(inclineSamples, boardMinGrade, boardMaxGrade, els.incLine, els.incArea, els.incDot, 228, 64);
+        motionSparkUpdated = true;
       }
 
       if (hr.hasHr) {
@@ -1146,6 +1164,10 @@
       }
       updateSparkline(hrSparkVals, 60, hrTracker.maxHr, els.hzLine, els.hzArea, null, 240, 52);
       updateHrZoneChart(hrSamples, now);
+    }
+    if (limitsChanged && !motionSparkUpdated) {
+      updateSparkline(speedSamples, 0, boardMaxKph, els.spdLine, els.spdArea, els.spdDot, 228, 64);
+      updateSparkline(inclineSamples, boardMinGrade, boardMaxGrade, els.incLine, els.incArea, els.incDot, 228, 64);
     }
 
     // 400 m Track oval & laps (only when visible)
@@ -1210,6 +1232,7 @@
     hcRange = '10m';
     ignoreCenterTapUntil = 0;
     lastRenderArgs = null;
+    lastLimitsSig = '';
     speedSamples = [];
     inclineSamples = [];
     hrSamples = [];

@@ -49,6 +49,7 @@
   var hrTracker = null;
   var currentProfile = null;
   var limits = { minKph: 1.6, maxKph: 16.0, minGrade: 0.0, maxGrade: 10.0 };
+  var lastLimitsSig = '';
 
   var leftPage = 0;   // 0: zones, 1: hr curve
   var rightPage = 0;  // 0: combined, 1: stacked, 2: stats
@@ -144,6 +145,36 @@
   function esc(s) { return global.STRIDE_I18N.esc(s); }
 
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+  function hasProfileCooldown(profile) {
+    if (profile && profile.workout && profile.workout.cooldownMin != null) {
+      return Number(profile.workout.cooldownMin) > 0;
+    }
+    return true;
+  }
+
+  function formatLimitNum(v) {
+    return (Math.floor(v) === v) ? String(v) : v.toFixed(1);
+  }
+
+  function syncLimitsDom(p) {
+    if (!els) return;
+    var maxSpdDisp = Math.round(STRIDE_UNITS.kphToDisplay(limits.maxKph, p));
+    var midSpdDisp = Math.round(maxSpdDisp * 0.5);
+    var maxGradeVal = Number(limits.maxGrade) || 10;
+    var minGradeVal = Number(limits.minGrade) || 0;
+    var midGradeVal = Math.round(((maxGradeVal + minGradeVal) * 0.5) * 10) / 10;
+    var maxGradeLbl = formatLimitNum(maxGradeVal);
+    var minGradeLbl = formatLimitNum(minGradeVal);
+    var midGradeLbl = formatLimitNum(midGradeVal);
+    if (els.incRulerMax) els.incRulerMax.textContent = t('stu_max_short') + ' ' + maxGradeLbl + '%';
+    if (els.spdRulerMax) els.spdRulerMax.textContent = t('stu_max_short') + ' ' + maxSpdDisp;
+    if (els.ySpdTop) els.ySpdTop.textContent = String(maxSpdDisp);
+    if (els.ySpdMid) els.ySpdMid.textContent = String(midSpdDisp);
+    if (els.yIncTop) els.yIncTop.textContent = maxGradeLbl + '%';
+    if (els.yIncMid) els.yIncMid.textContent = midGradeLbl + '%';
+    if (els.yIncBot) els.yIncBot.textContent = minGradeLbl + '%';
+  }
 
   function studioPalette(count) {
     return ZONE_PALETTES[count] || ZONE_PALETTES[5];
@@ -416,7 +447,7 @@
       if (i < 5) {
         var val = (5 - i) * stepMin;
         var label = (Math.floor(val) === val) ? String(val) : val.toFixed(1);
-        spans[i].textContent = '-' + label + 'm';
+        spans[i].textContent = t('stu_axis_min', { n: label });
       } else {
         spans[i].textContent = t('hc_now_short');
       }
@@ -502,8 +533,8 @@
       var half = winMin * 0.5;
       var halfLabel = (Math.floor(half) === half) ? String(half) : half.toFixed(1);
       if (spans.length >= 3) {
-        spans[0].textContent = '-' + winMin + 'm';
-        spans[1].textContent = '-' + halfLabel + 'm';
+        spans[0].textContent = t('stu_axis_min', { n: winMin });
+        spans[1].textContent = t('stu_axis_min', { n: halfLabel });
         spans[2].textContent = t('hc_now_short');
       }
     }
@@ -1126,12 +1157,8 @@
     var p = (ctx && ctx.appState && ctx.appState.activeProfile) ||
       { name: 'Guest', color: '#39e0ff', unitSystem: 'metric', speedMode: 'speed' };
     currentProfile = p;
-    limits = STRIDE_BRIDGE.boardLimits() || limits;
-    if (!limits.maxKph || limits.maxKph <= 0) limits.maxKph = 16.0;
-    if (limits.maxGrade == null || limits.maxGrade <= (limits.minGrade || 0)) {
-      limits.minGrade = Number(limits.minGrade) || 0;
-      limits.maxGrade = limits.minGrade + 10;
-    }
+    limits = STRIDE_HUD_COMMON.readBoardLimits(true);
+    lastLimitsSig = limits.sig;
 
     leftPage = 0;
     rightPage = 0;
@@ -1157,6 +1184,8 @@
     lastRenderArgs = null;
 
     hrTracker = STRIDE_HUD_COMMON.createHrTracker(p);
+    var initPctInfo = global.STRIDE_HR_ZONES.displayPercent(0, hrTracker.config, p && p.language);
+    var initPctLbl = String(initPctInfo.suffix || '').replace(/^%\s*/, '') || t('stu_hrr_short');
     var hcParts = buildHrChartParts();
     var isImp = STRIDE_UNITS.isImperial(p);
     var maxSpdDisp = Math.round(STRIDE_UNITS.kphToDisplay(limits.maxKph, p));
@@ -1164,8 +1193,9 @@
     var maxGradeVal = Number(limits.maxGrade) || 10;
     var minGradeVal = Number(limits.minGrade) || 0;
     var midGradeVal = Math.round(((maxGradeVal + minGradeVal) * 0.5) * 10) / 10;
-    var maxGradeLbl = (Math.floor(maxGradeVal) === maxGradeVal) ? String(maxGradeVal) : maxGradeVal.toFixed(1);
-    var minGradeLbl = (Math.floor(minGradeVal) === minGradeVal) ? String(minGradeVal) : minGradeVal.toFixed(1);
+    var maxGradeLbl = formatLimitNum(maxGradeVal);
+    var minGradeLbl = formatLimitNum(minGradeVal);
+    var midGradeLbl = formatLimitNum(midGradeVal);
 
     var root = document.createElement('div');
     root.className = 'hud-root stu-root';
@@ -1176,7 +1206,7 @@
         '<div class="stu-top-pill">' +
           '<div class="stu-tm-item">' +
             '<div class="stu-ico-badge">' + ICO_ROUTE + '</div>' +
-            '<div class="stu-tm-txt"><div class="stu-tm-v" data-el="tDist">0.00</div><div class="stu-tm-k" data-el="tDistU">km</div></div>' +
+            '<div class="stu-tm-txt"><div class="stu-tm-v" data-el="tDist">0.00</div><div class="stu-tm-k" data-el="tDistU">' + esc(STRIDE_UNITS.distance(0, p).unit) + '</div></div>' +
           '</div>' +
           '<div class="stu-tm-item">' +
             '<div class="stu-ico-badge">' + ICO_CLOCK + '</div>' +
@@ -1184,7 +1214,7 @@
           '</div>' +
           '<div class="stu-tm-item pace-hero">' +
             '<div class="stu-ico-badge">' + ICO_PACE + '</div>' +
-            '<div class="stu-tm-txt"><div class="stu-tm-v" data-el="tPace">--:--</div><div class="stu-tm-k" data-el="tPaceU">min/km</div></div>' +
+            '<div class="stu-tm-txt"><div class="stu-tm-v" data-el="tPace">--:--</div><div class="stu-tm-k" data-el="tPaceU">' + esc(STRIDE_UNITS.paceUnit(p)) + '</div></div>' +
           '</div>' +
           '<div class="stu-tm-item">' +
             '<div class="stu-ico-badge">' + ICO_FLAME + '</div>' +
@@ -1212,7 +1242,7 @@
           '</div>' +
           '<div class="stu-ruler-foot">' +
             '<div class="stu-ruler-unit">%</div>' +
-            '<div class="stu-ruler-max">' + esc(t('stu_max_short') + ' ' + maxGradeLbl + '%') + '</div>' +
+            '<div class="stu-ruler-max" data-el="incRulerMax">' + esc(t('stu_max_short') + ' ' + maxGradeLbl + '%') + '</div>' +
           '</div>' +
         '</div>' +
 
@@ -1260,7 +1290,7 @@
                     '</div>' +
                     '<div class="stu-hc-metric center">' +
                       '<div class="stu-hc-mid-val" data-el="hcPctVal">--</div>' +
-                      '<div class="stu-hc-sublbl" data-el="hcPctLbl">FCR</div>' +
+                      '<div class="stu-hc-sublbl" data-el="hcPctLbl">' + esc(initPctLbl) + '</div>' +
                     '</div>' +
                     '<button type="button" class="stu-hc-metric stu-hc-timebtn" data-el="hcTimeBtn">' +
                       '<div class="stu-hc-mid-val" data-el="hcTimeVal">--:--</div>' +
@@ -1313,15 +1343,15 @@
                     '</div>' +
                   '</div>' +
                   '<div class="stu-chart-foot">' +
-                    '<div class="stu-axis" data-el="hcAxis"><span>-10m</span><span>-5m</span><span>' + esc(t('hc_now_short')) + '</span></div>' +
+                    '<div class="stu-axis" data-el="hcAxis"><span>' + esc(t('stu_axis_min', { n: 10 })) + '</span><span>' + esc(t('stu_axis_min', { n: 5 })) + '</span><span>' + esc(t('hc_now_short')) + '</span></div>' +
                     buildRangeCycleHtml('hcRangeBtn') +
                   '</div>' +
                 '</div>' +
               '</div>' +
 
               '<div class="stu-dots" data-el="leftDots">' +
-                '<button type="button" class="stu-dot-btn on" data-lidx="0" aria-label="Page 1"></button>' +
-                '<button type="button" class="stu-dot-btn" data-lidx="1" aria-label="Page 2"></button>' +
+                '<button type="button" class="stu-dot-btn on" data-lidx="0" aria-label="' + esc(t('stu_page_aria', { n: 1 })) + '"></button>' +
+                '<button type="button" class="stu-dot-btn" data-lidx="1" aria-label="' + esc(t('stu_page_aria', { n: 2 })) + '"></button>' +
               '</div>' +
             '</div>' +
 
@@ -1337,7 +1367,7 @@
                     '<div class="stu-sp-sum-item">' +
                       '<span class="stu-sum-dot spd"></span>' +
                       '<span class="stu-sum-v" data-el="cSpdVal">0.0</span>' +
-                      '<span class="stu-sum-u" data-el="cSpdU">km/h</span>' +
+                      '<span class="stu-sum-u" data-el="cSpdU">' + esc(STRIDE_UNITS.speedUnit(p)) + '</span>' +
                       '<span class="stu-sum-meta" data-el="cSpdAvg">' + esc(t('stu_avg_label') + ' 0.0') + '</span>' +
                     '</div>' +
                     '<div class="stu-sp-sum-item">' +
@@ -1369,15 +1399,15 @@
                       '<path data-el="spCombSpdLine" d="" fill="none" stroke="#a5f3fc" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>' +
                       '<circle data-el="spCombSpdDot" cx="0" cy="0" r="4.5" fill="#ffffff" stroke="#67e8f9" stroke-width="2" opacity="0"/>' +
                     '</svg>' +
-                    '<div class="stu-ytick l top">' + esc(maxSpdDisp) + '</div>' +
-                    '<div class="stu-ytick l mid">' + esc(midSpdDisp) + '</div>' +
+                    '<div class="stu-ytick l top" data-el="ySpdTop">' + esc(maxSpdDisp) + '</div>' +
+                    '<div class="stu-ytick l mid" data-el="ySpdMid">' + esc(midSpdDisp) + '</div>' +
                     '<div class="stu-ytick l bot">0</div>' +
-                    '<div class="stu-ytick r top">' + esc(maxGradeLbl) + '%</div>' +
-                    '<div class="stu-ytick r mid">' + esc(midGradeVal) + '%</div>' +
-                    '<div class="stu-ytick r bot">' + esc(minGradeLbl) + '%</div>' +
+                    '<div class="stu-ytick r top" data-el="yIncTop">' + esc(maxGradeLbl) + '%</div>' +
+                    '<div class="stu-ytick r mid" data-el="yIncMid">' + esc(midGradeLbl) + '%</div>' +
+                    '<div class="stu-ytick r bot" data-el="yIncBot">' + esc(minGradeLbl) + '%</div>' +
                   '</div>' +
                   '<div class="stu-chart-foot">' +
-                    '<div class="stu-axis" data-el="spCombAxis"><span>-10m</span><span>-8m</span><span>-6m</span><span>-4m</span><span>-2m</span><span>' + esc(t('hc_now_short')) + '</span></div>' +
+                    '<div class="stu-axis" data-el="spCombAxis"><span>' + esc(t('stu_axis_min', { n: 10 })) + '</span><span>' + esc(t('stu_axis_min', { n: 8 })) + '</span><span>' + esc(t('stu_axis_min', { n: 6 })) + '</span><span>' + esc(t('stu_axis_min', { n: 4 })) + '</span><span>' + esc(t('stu_axis_min', { n: 2 })) + '</span><span>' + esc(t('hc_now_short')) + '</span></div>' +
                     buildRangeCycleHtml('spCombRangeBtn') +
                   '</div>' +
                 '</div>' +
@@ -1395,7 +1425,7 @@
                   '<div class="stu-subgraphs">' +
                     '<div class="stu-sp-sub">' +
                       '<div class="stu-sp-sub-head">' +
-                        '<div><span class="stu-sub-k">' + esc(t('speed')) + '</span><span class="stu-sub-v" data-el="sSpdVal">0.0 km/h</span></div>' +
+                        '<div><span class="stu-sub-k">' + esc(t('speed')) + '</span><span class="stu-sub-v" data-el="sSpdVal">0.0 ' + esc(STRIDE_UNITS.speedUnit(p)) + '</span></div>' +
                         '<div class="stu-sub-m" data-el="sSpdMeta">' + esc(t('stu_avg_label') + ' 0.0 \u00b7 ' + t('stu_max_label') + ' 0.0') + '</div>' +
                       '</div>' +
                       '<svg viewBox="0 0 ' + SVG_W + ' ' + SP_SUB_H + '" preserveAspectRatio="none">' +
@@ -1413,7 +1443,7 @@
                     '<div class="stu-sp-sub second">' +
                       '<div class="stu-sp-sub-head">' +
                         '<div><span class="stu-sub-k">' + esc(t('stu_incline_short')) + '</span><span class="stu-sub-v" data-el="sIncVal">0.0 %</span></div>' +
-                        '<div class="stu-sub-m" data-el="sIncMeta">' + esc(t('stu_max_label') + ' 0.0% \u00b7 D+ 0 m') + '</div>' +
+                        '<div class="stu-sub-m" data-el="sIncMeta">' + esc(t('stu_max_label') + ' 0.0% \u00b7 ' + t('stu_elev_short') + ' 0 ' + (isImp ? 'ft' : 'm')) + '</div>' +
                       '</div>' +
                       '<svg viewBox="0 0 ' + SVG_W + ' ' + SP_SUB_H + '" preserveAspectRatio="none">' +
                         '<defs>' +
@@ -1429,7 +1459,7 @@
                     '</div>' +
                   '</div>' +
                   '<div class="stu-chart-foot">' +
-                    '<div class="stu-axis" data-el="spStackAxis"><span>-10m</span><span>-8m</span><span>-6m</span><span>-4m</span><span>-2m</span><span>' + esc(t('hc_now_short')) + '</span></div>' +
+                    '<div class="stu-axis" data-el="spStackAxis"><span>' + esc(t('stu_axis_min', { n: 10 })) + '</span><span>' + esc(t('stu_axis_min', { n: 8 })) + '</span><span>' + esc(t('stu_axis_min', { n: 6 })) + '</span><span>' + esc(t('stu_axis_min', { n: 4 })) + '</span><span>' + esc(t('stu_axis_min', { n: 2 })) + '</span><span>' + esc(t('hc_now_short')) + '</span></div>' +
                     buildRangeCycleHtml('spStackRangeBtn') +
                   '</div>' +
                 '</div>' +
@@ -1447,7 +1477,7 @@
                     '</div>' +
                     '<div class="stu-st-boxes">' +
                       '<div class="stu-st-box">' +
-                        '<div class="stu-st-bk">' + esc(t('speed')) + ' \u00b7 <span data-el="stSpdUnit">KM/H</span></div>' +
+                        '<div class="stu-st-bk">' + esc(t('speed')) + ' \u00b7 <span data-el="stSpdUnit">' + esc(STRIDE_UNITS.speedUnit(p).toUpperCase()) + '</span></div>' +
                         '<div class="stu-st-bv">' +
                           '<div class="stu-st-bline"><span class="stu-st-bl">' + esc(t('stu_avg_label')) + '</span><span data-el="stSpdAvg">0.0</span></div>' +
                           '<div class="stu-st-bline"><span class="stu-st-bl">' + esc(t('stu_max_label')) + '</span><span data-el="stSpdMax">0.0</span></div>' +
@@ -1477,9 +1507,9 @@
               '</div>' +
 
               '<div class="stu-dots" data-el="rightDots">' +
-                '<button type="button" class="stu-dot-btn on" data-ridx="0" aria-label="Page 1"></button>' +
-                '<button type="button" class="stu-dot-btn" data-ridx="1" aria-label="Page 2"></button>' +
-                '<button type="button" class="stu-dot-btn" data-ridx="2" aria-label="Page 3"></button>' +
+                '<button type="button" class="stu-dot-btn on" data-ridx="0" aria-label="' + esc(t('stu_page_aria', { n: 1 })) + '"></button>' +
+                '<button type="button" class="stu-dot-btn" data-ridx="1" aria-label="' + esc(t('stu_page_aria', { n: 2 })) + '"></button>' +
+                '<button type="button" class="stu-dot-btn" data-ridx="2" aria-label="' + esc(t('stu_page_aria', { n: 3 })) + '"></button>' +
               '</div>' +
             '</div>' +
           '</div>' +
@@ -1498,7 +1528,7 @@
           '</div>' +
           '<div class="stu-ruler-foot">' +
             '<div class="stu-ruler-unit" data-el="spdRulerUnit">' + esc(STRIDE_UNITS.speedUnit(p).toUpperCase()) + '</div>' +
-            '<div class="stu-ruler-max">' + esc(t('stu_max_short') + ' ' + maxSpdDisp) + '</div>' +
+            '<div class="stu-ruler-max" data-el="spdRulerMax">' + esc(t('stu_max_short') + ' ' + maxSpdDisp) + '</div>' +
           '</div>' +
         '</div>' +
       '</div>' +
@@ -1510,7 +1540,7 @@
             '<span class="stu-kp-k">' + esc(t('stu_console_short')) + '</span>' +
             '<span class="stu-kp-v"><span data-el="bKeyMph">0.0</span><small>MPH</small></span>' +
           '</div>' +
-          '<button type="button" class="stu-cd-btn" data-el="btnCooldown">' + ICO_COOLDOWN + '<span>' + esc(t('btn_cooldown')) + '</span></button>' +
+          '<button type="button" class="stu-cd-btn hidden" data-el="btnCooldown">' + ICO_COOLDOWN + '<span>' + esc(t('btn_cooldown')) + '</span></button>' +
         '</div>' +
         '<button type="button" class="stu-stop-btn" data-el="btnStop">' + esc(t('btn_pause')) + '</button>' +
       '</div>';
@@ -1525,6 +1555,8 @@
       incTicks: q('incTicks'), incUpZone: q('incUpZone'), incDownZone: q('incDownZone'), incPill: q('incPill'), incVal: q('incVal'),
       spdTicks: q('spdTicks'), spdUpZone: q('spdUpZone'), spdDownZone: q('spdDownZone'), spdPill: q('spdPill'), spdVal: q('spdVal'),
       spdPillUnit: q('spdPillUnit'), spdPillSub: q('spdPillSub'), spdRulerUnit: q('spdRulerUnit'),
+      incRulerMax: q('incRulerMax'), spdRulerMax: q('spdRulerMax'),
+      ySpdTop: q('ySpdTop'), ySpdMid: q('ySpdMid'), yIncTop: q('yIncTop'), yIncMid: q('yIncMid'), yIncBot: q('yIncBot'),
       phaseBar: q('phaseBar'), phaseTag: q('phaseTag'), phaseTime: q('phaseTime'), phaseSkip: q('phaseSkip'),
       leftCard: q('leftCard'), rightCard: q('rightCard'),
       hrPage0: q('hrPage0'), hrPage1: q('hrPage1'), spPage0: q('spPage0'), spPage1: q('spPage1'), spPage2: q('spPage2'),
@@ -1675,7 +1707,7 @@
     // Safe controls (PAUSE, COOL DOWN, invisible above/below ruler step zones, Phase Skip)
     (STRIDE_TOUCH.tapInstant || STRIDE_TOUCH.tap)(els.btnStop, function () { actions.pause(); });
     STRIDE_TOUCH.tap(els.btnCooldown, function () {
-      if (els.btnCooldown.classList.contains('active')) return;
+      if (els.btnCooldown.classList.contains('active') || els.btnCooldown.classList.contains('hidden')) return;
       actions.endWorkout();
     });
     STRIDE_TOUCH.stepper(els.incUpZone, function (d) { actions.stepIncline(d); }, 0.5, 1.0);
@@ -1736,6 +1768,17 @@
     els.tElev.textContent = String(elevDisp);
     els.tElevU.textContent = isImp ? t('stu_vert_gain_ft') : t('stu_vert_gain_m');
 
+    // Refresh board limits dynamically (cached <= 8 s, instant when boardOk becomes true)
+    var nextLim = STRIDE_HUD_COMMON.readBoardLimits(false, s.boardOk);
+    var limitsChanged = (nextLim.sig !== lastLimitsSig);
+    if (limitsChanged) {
+      limits = nextLim;
+      lastLimitsSig = nextLim.sig;
+      lastIncQuant = -1;
+      lastSpdQuant = -1;
+      syncLimitsDom(p);
+    }
+
     // Side vertical graduated rulers with overlaid pills
     var minG = limits.minGrade || 0;
     var maxG = limits.maxGrade || 10;
@@ -1763,6 +1806,10 @@
       els.phaseBar.className = 'stu-phase-bar';
     }
     if (els.btnCooldown) {
+      var isMovingMode = (s.mode === 'warmup' || s.mode === 'running' || s.mode === 'cooldown');
+      var showCooldown = isMovingMode && !s.awaitingStart && !s.dmk && (s.mode === 'cooldown' || hasProfileCooldown(p));
+      if (showCooldown) els.btnCooldown.classList.remove('hidden');
+      else els.btnCooldown.classList.add('hidden');
       if (s.mode === 'cooldown') els.btnCooldown.classList.add('active');
       else els.btnCooldown.classList.remove('active');
     }
@@ -1798,6 +1845,8 @@
       }
       if (leftPage === 1) updateHrChartSvg(now);
       if (rightPage === 0 || rightPage === 1) updateMotionCharts(now);
+    } else if (limitsChanged && (rightPage === 0 || rightPage === 1)) {
+      updateMotionCharts(now);
     }
 
     // Right card live readouts & Stats
@@ -1817,7 +1866,7 @@
     els.sSpdVal.textContent = spdStr + ' ' + spdU;
     els.sSpdMeta.textContent = t('stu_avg_label') + ' ' + avgSpdStr + ' \u00b7 ' + t('stu_max_label') + ' ' + maxSpdStr;
     els.sIncVal.textContent = s.inclinePct.toFixed(1) + ' %';
-    els.sIncMeta.textContent = t('stu_max_label') + ' ' + s.maxInclinePct.toFixed(1) + '% \u00b7 D+ ' + elevDisp + ' ' + elevUnitShort;
+    els.sIncMeta.textContent = t('stu_max_label') + ' ' + s.maxInclinePct.toFixed(1) + '% \u00b7 ' + t('stu_elev_short') + ' ' + elevDisp + ' ' + elevUnitShort;
     els.sWatts.textContent = String(watts);
 
     els.stWatts.textContent = String(watts);
@@ -1869,6 +1918,7 @@
     lastIncQuant = -1;
     lastSpdQuant = -1;
     lastHcAreaSig = '';
+    lastLimitsSig = '';
     lastRenderArgs = null;
   }
 

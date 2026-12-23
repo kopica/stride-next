@@ -12,6 +12,8 @@
   var hrTracker = null;
   var presetBtns = [];
   var currentProfile = null;
+  var mountActions = null;
+  var lastLimitsSig = '';
 
   function t(k, vars) { return global.STRIDE_I18N.t(k, vars); }
   function esc(s) { return global.STRIDE_I18N.esc(s); }
@@ -105,7 +107,10 @@
       function () { return !!(els && els.phaseBanner && els.phaseBanner.classList.contains('cooldown')); }
     );
 
-    presetBtns = STRIDE_HUD_COMMON.buildSpeedPresets(els.presets, p, actions);
+    mountActions = actions;
+    var lim = STRIDE_HUD_COMMON.readBoardLimits(true);
+    lastLimitsSig = lim.sig;
+    presetBtns = STRIDE_HUD_COMMON.buildSpeedPresets(els.presets, p, actions, lim);
     overlays = STRIDE_HUD_COMMON.attachOverlays(root, actions);
   }
 
@@ -163,6 +168,11 @@
 
     // Fan & presets
     STRIDE_HUD_COMMON.updateFan(els.btnFan, s.fanLevel);
+    var lim = STRIDE_HUD_COMMON.readBoardLimits(false, s.boardOk);
+    if (lim.sig !== lastLimitsSig) {
+      lastLimitsSig = lim.sig;
+      presetBtns = STRIDE_HUD_COMMON.buildSpeedPresets(els.presets, p, mountActions, lim);
+    }
     STRIDE_HUD_COMMON.highlightPreset(presetBtns, s.selectedSpeedKph);
 
     if (overlays) overlays.update(s, p);
@@ -180,6 +190,8 @@
     overlays = null;
     presetBtns = [];
     currentProfile = null;
+    mountActions = null;
+    lastLimitsSig = '';
   }
 
   STRIDE_HUDS.register({
