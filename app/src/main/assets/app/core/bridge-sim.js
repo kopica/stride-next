@@ -14,12 +14,16 @@
     ['#39e0ff', '#5dff9b', '#ff9d3c', '#b388ff', '#ff5c7a', '#ffd54f', '#4dd0e1', '#81c784'];
 
   function safeParse(raw, fallback) {
+    if (global.STRIDE_UTIL && global.STRIDE_UTIL.safeParse) return global.STRIDE_UTIL.safeParse(raw, fallback);
     if (!raw || typeof raw !== 'string') return fallback;
     try { return JSON.parse(raw); } catch (e) { return fallback; }
   }
 
   function clone(obj) { return safeParse(JSON.stringify(obj), null); }
-  function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+  function clamp(v, lo, hi) {
+    if (global.STRIDE_UTIL && global.STRIDE_UTIL.clamp) return global.STRIDE_UTIL.clamp(v, lo, hi);
+    return v < lo ? lo : (v > hi ? hi : v);
+  }
 
   var defaultDoc = {
     schemaVersion: 1,

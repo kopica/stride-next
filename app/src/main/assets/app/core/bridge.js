@@ -10,6 +10,7 @@
   var GUEST_ID = '__guest__';
 
   function safeParse(raw, fallback) {
+    if (global.STRIDE_UTIL && global.STRIDE_UTIL.safeParse) return global.STRIDE_UTIL.safeParse(raw, fallback);
     if (!raw || typeof raw !== 'string') return fallback;
     try { return JSON.parse(raw); } catch (e) { return fallback; }
   }

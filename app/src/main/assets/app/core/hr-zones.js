@@ -35,7 +35,10 @@
     { id: 'polar80',  labelFr: 'Polaris\u00e9 (80/20)', labelEn: 'Polarized (80/20)',   zoneCount: 3, calculationMethod: 'KARVONEN_HRR' }
   ];
 
-  function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+  function clamp(v, lo, hi) {
+    if (global.STRIDE_UTIL && global.STRIDE_UTIL.clamp) return global.STRIDE_UTIL.clamp(v, lo, hi);
+    return v < lo ? lo : (v > hi ? hi : v);
+  }
 
   function hexToRgba(hex, alpha) {
     var h = String(hex || '').replace('#', '');

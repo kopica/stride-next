@@ -11,6 +11,115 @@
   function t(k, vars) { return global.STRIDE_I18N.t(k, vars); }
   function esc(s) { return global.STRIDE_I18N.esc(s); }
 
+  function clamp(v, lo, hi) {
+    return (global.STRIDE_UTIL && global.STRIDE_UTIL.clamp)
+      ? global.STRIDE_UTIL.clamp(v, lo, hi)
+      : (v < lo ? lo : (v > hi ? hi : v));
+  }
+
+  function nowMs() {
+    return (global.STRIDE_UTIL && global.STRIDE_UTIL.nowMs)
+      ? global.STRIDE_UTIL.nowMs()
+      : Date.now();
+  }
+
+  function safeParse(raw, fallback) {
+    if (global.STRIDE_UTIL && global.STRIDE_UTIL.safeParse) return global.STRIDE_UTIL.safeParse(raw, fallback);
+    if (!raw || typeof raw !== 'string') return fallback;
+    try { return JSON.parse(raw); } catch (e) { return fallback; }
+  }
+
+  function stopBubble(e) {
+    if (global.STRIDE_UTIL && global.STRIDE_UTIL.stopBubble) global.STRIDE_UTIL.stopBubble(e);
+    else if (e && e.stopPropagation) e.stopPropagation();
+  }
+
+  function formatMmssPad(sec) {
+    var s = Math.max(0, Math.floor(sec || 0));
+    var m = Math.floor(s / 60);
+    var r = s % 60;
+    return (m < 10 ? '0' : '') + m + ':' + (r < 10 ? '0' : '') + r;
+  }
+
+  function estimateWatts(speedKph, inclinePct) {
+    if (!speedKph || speedKph <= 0.1) return 0;
+    var massKg = 70;
+    var v = speedKph / 3.6;
+    var grade = Math.max(0, Number(inclinePct) || 0) / 100;
+    return Math.round(massKg * v * 1.02 + massKg * 9.81 * v * grade);
+  }
+
+  function hrZonePosition(hrTracker, bpm, forcedZoneIdx) {
+    var zones = hrTracker ? hrTracker.zones : [];
+    var bounds = hrTracker ? hrTracker.bounds : [];
+    var maxHrRef = hrTracker ? hrTracker.maxHr : 190;
+    var n = zones.length;
+    if (!n || !bpm || bpm <= 0) return { zi: 0, frac: 0.5, n: n || 1 };
+    var zi = (forcedZoneIdx != null && forcedZoneIdx >= 0 && forcedZoneIdx < n)
+      ? forcedZoneIdx
+      : global.STRIDE_HR_ZONES.zoneIndexForBpm(bpm, bounds);
+    var lo = zi === 0
+      ? Math.min(bounds[0] - 5, Math.max(35, bounds[0] - 25))
+      : bounds[zi - 1];
+    var hi = zi === n - 1
+      ? Math.max(maxHrRef, bounds[n - 2] + 20)
+      : bounds[zi];
+    var frac = clamp((bpm - lo) / Math.max(1, hi - lo), 0.06, 0.94);
+    return { zi: zi, frac: frac, n: n };
+  }
+
+  function hrChartY(hrTracker, bpm, H) {
+    var pos = hrZonePosition(hrTracker, bpm, null);
+    return H - ((pos.zi + pos.frac) / pos.n) * H;
+  }
+
+  function createLongPressGroup() {
+    var clears = [];
+    function bind(el, onFire, holdMs, moveTolPx) {
+      var timer = null;
+      var startX = 0;
+      var startY = 0;
+      var delay = holdMs || 550;
+      var tol = moveTolPx || 14;
+      var tolSq = tol * tol;
+      function clearT() {
+        if (timer) { clearTimeout(timer); timer = null; }
+      }
+      clears.push(clearT);
+      function startHold(e) {
+        clearT();
+        if (e && e.touches && e.touches[0]) {
+          startX = e.touches[0].clientX;
+          startY = e.touches[0].clientY;
+        }
+        timer = setTimeout(function () {
+          timer = null;
+          if (onFire) onFire();
+        }, delay);
+      }
+      function onMove(e) {
+        if (!timer || !e || !e.touches || !e.touches[0]) return;
+        var dx = e.touches[0].clientX - startX;
+        var dy = e.touches[0].clientY - startY;
+        if (dx * dx + dy * dy > tolSq) clearT();
+      }
+      el.addEventListener('touchstart', startHold, { passive: true });
+      el.addEventListener('touchmove', onMove, { passive: true });
+      el.addEventListener('touchend', clearT);
+      el.addEventListener('touchcancel', clearT);
+      el.addEventListener('mousedown', startHold);
+      el.addEventListener('mouseup', clearT);
+      el.addEventListener('mouseleave', clearT);
+    }
+    function clearAll() {
+      for (var i = 0; i < clears.length; i++) {
+        try { clears[i](); } catch (e) {}
+      }
+      clears = [];
+    }
+    return { bind: bind, clearAll: clearAll };
+  }
+
   function num(a, b, fallback) {
     if (a != null && !isNaN(Number(a))) return Number(a);
     if (b != null && !isNaN(Number(b))) return Number(b);
@@ -710,6 +819,15 @@
 
   global.STRIDE_HUD_COMMON = {
     normalize: normalize,
+    clamp: clamp,
+    nowMs: nowMs,
+    safeParse: safeParse,
+    stopBubble: stopBubble,
+    formatMmssPad: formatMmssPad,
+    estimateWatts: estimateWatts,
+    hrZonePosition: hrZonePosition,
+    hrChartY: hrChartY,
+    createLongPressGroup: createLongPressGroup,
     fanLabel: fanLabel,
     modeBadge: modeBadge,
     headerHtml: headerHtml,

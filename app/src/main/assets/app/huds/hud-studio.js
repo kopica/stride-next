@@ -73,7 +73,7 @@
   var lockedZoneIdx = -1;
   var overLockedSince = 0;
   var longPressConsumed = false;
-  var longPressClears = [];
+  var longPressGroup = null;
 
   var lastIncQuant = -1;
   var lastSpdQuant = -1;
@@ -144,7 +144,7 @@
   function t(k, vars) { return global.STRIDE_I18N.t(k, vars); }
   function esc(s) { return global.STRIDE_I18N.esc(s); }
 
-  function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+  function clamp(v, lo, hi) { return STRIDE_HUD_COMMON.clamp(v, lo, hi); }
 
   function hasProfileCooldown(profile) {
     if (profile && profile.workout && profile.workout.cooldownMin != null) {
@@ -197,13 +197,6 @@
     return (h === '#F59E0B' || h === '#22C55E') ? '#12151c' : '#ffffff';
   }
 
-  function formatMmssPad(sec) {
-    var s = Math.max(0, Math.floor(sec || 0));
-    var m = Math.floor(s / 60);
-    var r = s % 60;
-    return (m < 10 ? '0' : '') + m + ':' + (r < 10 ? '0' : '') + r;
-  }
-
   function formatMmssShort(sec) {
     var s = Math.max(0, Math.floor(sec || 0));
     var h = Math.floor(s / 3600);
@@ -211,14 +204,6 @@
     var r = s % 60;
     var mm = h > 0 ? (m < 10 ? '0' + m : '' + m) : '' + m;
     return (h > 0 ? h + ':' : '') + mm + ':' + (r < 10 ? '0' + r : '' + r);
-  }
-
-  function estimateWatts(speedKph, inclinePct) {
-    if (!speedKph || speedKph <= 0.1) return 0;
-    var massKg = 70;
-    var v = speedKph / 3.6;
-    var grade = Math.max(0, Number(inclinePct) || 0) / 100;
-    return Math.round(massKg * v * 1.02 + massKg * 9.81 * v * grade);
   }
 
   function zoneRangeText(idx) {
@@ -237,30 +222,6 @@
     if (idx <= 0) return '< ' + b[0];
     if (idx >= n - 1) return '\u2265 ' + b[n - 2];
     return b[idx - 1] + '-' + b[idx];
-  }
-
-  function hrZonePosition(bpm, forcedZoneIdx) {
-    var zones = hrTracker ? hrTracker.zones : [];
-    var bounds = hrTracker ? hrTracker.bounds : [];
-    var maxHrRef = hrTracker ? hrTracker.maxHr : 190;
-    var n = zones.length;
-    if (!n || !bpm || bpm <= 0) return { zi: 0, frac: 0.5, n: n || 1 };
-    var zi = (forcedZoneIdx != null && forcedZoneIdx >= 0 && forcedZoneIdx < n)
-      ? forcedZoneIdx
-      : global.STRIDE_HR_ZONES.zoneIndexForBpm(bpm, bounds);
-    var lo = zi === 0
-      ? Math.min(bounds[0] - 5, Math.max(35, bounds[0] - 25))
-      : bounds[zi - 1];
-    var hi = zi === n - 1
-      ? Math.max(maxHrRef, bounds[n - 2] + 20)
-      : bounds[zi];
-    var frac = clamp((bpm - lo) / Math.max(1, hi - lo), 0.06, 0.94);
-    return { zi: zi, frac: frac, n: n };
-  }
-
-  function hrChartY(bpm, H) {
-    var pos = hrZonePosition(bpm, null);
-    return H - ((pos.zi + pos.frac) / pos.n) * H;
   }
 
   function buildTicksHtml() {
@@ -647,7 +608,7 @@
       for (var pi = 0; pi < sm.length; pi++) {
         var age = clamp(nowTs - sm[pi].ts, 0, win.winMs);
         var px = PLOT_X_MAX - (age / win.winMs) * PLOT_X_MAX;
-        var py = hrChartY(sm[pi].v, HC_H);
+        var py = STRIDE_HUD_COMMON.hrChartY(hrTracker, sm[pi].v, HC_H);
         if (py < minY) minY = py;
         var zi = clamp(HZ.zoneIndexForBpm(sm[pi].v, bounds), 0, zCount - 1);
         pts.push({ x: px, y: py });
@@ -830,53 +791,6 @@
     }
   }
 
-  function clearAllLongPressTimers() {
-    for (var i = 0; i < longPressClears.length; i++) {
-      try { longPressClears[i](); } catch (e) {}
-    }
-    longPressClears = [];
-  }
-
-  function bindPillLongPress(slotEl, idx) {
-    var timer = null;
-    var startX = 0;
-    var startY = 0;
-    function clearT() {
-      if (timer) { clearTimeout(timer); timer = null; }
-    }
-    longPressClears.push(clearT);
-    function startHold(e) {
-      clearT();
-      if (e && e.touches && e.touches[0]) {
-        startX = e.touches[0].clientX;
-        startY = e.touches[0].clientY;
-      }
-      timer = setTimeout(function () {
-        timer = null;
-        longPressConsumed = true;
-        lockedZoneIdx = (lockedZoneIdx === idx) ? -1 : idx;
-        overLockedSince = 0;
-        updateLockedVisuals();
-        if (lastRenderArgs) {
-          syncHrAndStatsDom(lastRenderArgs.now, lastRenderArgs.s, lastRenderArgs.hr, lastRenderArgs.profile);
-        }
-      }, 550);
-    }
-    function onMove(e) {
-      if (!timer || !e || !e.touches || !e.touches[0]) return;
-      var dx = e.touches[0].clientX - startX;
-      var dy = e.touches[0].clientY - startY;
-      if (dx * dx + dy * dy > 196) clearT();
-    }
-    slotEl.addEventListener('touchstart', startHold, { passive: true });
-    slotEl.addEventListener('touchmove', onMove, { passive: true });
-    slotEl.addEventListener('touchend', clearT);
-    slotEl.addEventListener('touchcancel', clearT);
-    slotEl.addEventListener('mousedown', startHold);
-    slotEl.addEventListener('mouseup', clearT);
-    slotEl.addEventListener('mouseleave', clearT);
-  }
-
   function isInteractiveTarget(node, stopEl) {
     var el = node;
     while (el && el !== stopEl) {
@@ -947,7 +861,7 @@
     var zIdx = hr.zIdx;
     var activeCol = (hasHr && zIdx >= 0) ? studioZoneColor(zIdx) : '#cfd4dc';
     var pctInfo = HZ.displayPercent(hasHr ? hr.displayBpm : 0, hrTracker.config, p && p.language);
-    var stintStr = (hasHr && zoneStintIdx >= 0) ? formatMmssPad(zoneStintSec) : '--:--';
+    var stintStr = (hasHr && zoneStintIdx >= 0) ? STRIDE_HUD_COMMON.formatMmssPad(zoneStintSec) : '--:--';
 
     // BPM colored with active zone color (Page 1 & Page 2) + % & Zone/Session time (Page 2)
     els.hzBpm.textContent = hasHr ? String(hr.displayBpm) : '--';
@@ -1099,7 +1013,7 @@
       var tTxt = '';
       if (sPct >= 32) {
         pTxt = sPct + '%';
-        tTxt = 'Z' + zones[si2].z + ' (' + formatMmssPad(sSec) + ')';
+        tTxt = 'Z' + zones[si2].z + ' (' + STRIDE_HUD_COMMON.formatMmssPad(sSec) + ')';
         segEl.classList.remove('tight');
       } else if (sPct >= 15) {
         pTxt = sPct + '%';
@@ -1134,7 +1048,7 @@
 
     if (hasHr && elevBpm > 0 && zones.length) {
       var instCol = studioZoneColor(instIdx);
-      var pos = hrZonePosition(elevBpm, null);
+      var pos = STRIDE_HUD_COMMON.hrZonePosition(hrTracker, elevBpm, null);
       var knobPct = clamp(((pos.zi + pos.frac) / pos.n) * 100, 4, 96);
       els.hcElevKnob.style.bottom = knobPct.toFixed(1) + '%';
       els.hcElevKnob.style.borderColor = instCol;
@@ -1142,7 +1056,7 @@
       els.hcElevKnob.style.opacity = '1';
     } else if (hrSamples.length > 0) {
       var lastBpm = hrSamples[hrSamples.length - 1].bpm;
-      var lp = hrZonePosition(lastBpm, null);
+      var lp = STRIDE_HUD_COMMON.hrZonePosition(hrTracker, lastBpm, null);
       var lk = clamp(((lp.zi + lp.frac) / lp.n) * 100, 4, 96);
       els.hcElevKnob.style.bottom = lk.toFixed(1) + '%';
       els.hcElevKnob.style.borderColor = '#64748B';
@@ -1638,12 +1552,23 @@
     };
 
     // Long-press on Zone pills to lock/unlock target zone
+    longPressGroup = STRIDE_HUD_COMMON.createLongPressGroup();
     for (var zi = 0; zi < zSlots.length; zi++) {
-      bindPillLongPress(zSlots[zi], zi);
+      (function (idx) {
+        longPressGroup.bind(zSlots[idx], function () {
+          longPressConsumed = true;
+          lockedZoneIdx = (lockedZoneIdx === idx) ? -1 : idx;
+          overLockedSince = 0;
+          updateLockedVisuals();
+          if (lastRenderArgs) {
+            syncHrAndStatsDom(lastRenderArgs.now, lastRenderArgs.s, lastRenderArgs.hr, lastRenderArgs.profile);
+          }
+        }, 550);
+      })(zi);
     }
 
     // Bind cycling range icon buttons
-    function stopBubble(e) { if (e && e.stopPropagation) e.stopPropagation(); }
+    var stopBubble = STRIDE_HUD_COMMON.stopBubble;
     function isolateTap(el) {
       if (!el) return;
       el.addEventListener('touchstart', stopBubble, { passive: true });
@@ -1854,7 +1779,7 @@
     var spdU = STRIDE_UNITS.speedUnit(p);
     var avgSpdStr = STRIDE_UNITS.speedNumber(s.avgSpeedKph, p);
     var maxSpdStr = STRIDE_UNITS.speedNumber(s.maxSpeedKph, p);
-    var watts = estimateWatts(s.speedKph, s.inclinePct);
+    var watts = STRIDE_HUD_COMMON.estimateWatts(s.speedKph, s.inclinePct);
 
     els.cSpdVal.textContent = spdStr;
     els.cSpdU.textContent = spdU;
@@ -1890,7 +1815,10 @@
   }
 
   function unmount() {
-    clearAllLongPressTimers();
+    if (longPressGroup) {
+      longPressGroup.clearAll();
+      longPressGroup = null;
+    }
     if (hrTracker) {
       hrTracker.destroy();
       hrTracker = null;

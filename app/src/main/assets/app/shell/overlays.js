@@ -13,6 +13,7 @@
   var confirmEl = null;
 
   function nowMs() {
+    if (global.STRIDE_UTIL && global.STRIDE_UTIL.nowMs) return global.STRIDE_UTIL.nowMs();
     return (global.STRIDE_TOUCH && global.STRIDE_TOUCH.nowMs)
       ? global.STRIDE_TOUCH.nowMs()
       : Date.now();

@@ -61,7 +61,7 @@
   var lockedZoneIdx = -1;
   var overLockedSince = 0;
   var longPressConsumed = false;
-  var longPressClears = [];
+  var longPressGroup = null;
   var lastRenderArgs = null;
 
   var TRI_UP_SVG =
@@ -77,55 +77,9 @@
   function t(k, vars) { return global.STRIDE_I18N.t(k, vars); }
   function esc(s) { return global.STRIDE_I18N.esc(s); }
 
-  function estimateWatts(speedKph, inclinePct) {
-    if (!speedKph || speedKph <= 0.1) return 0;
-    var massKg = 70;
-    var v = speedKph / 3.6;
-    var grade = Math.max(0, Number(inclinePct) || 0) / 100;
-    return Math.round(massKg * v * 1.02 + massKg * 9.81 * v * grade);
-  }
-
-  function formatMmssPad(sec) {
-    var s = Math.max(0, Math.floor(sec || 0));
-    var m = Math.floor(s / 60);
-    var r = s % 60;
-    return (m < 10 ? '0' : '') + m + ':' + (r < 10 ? '0' : '') + r;
-  }
-
-  /**
-   * Computes normalized position `(zi, frac)` inside the configured HR zones.
-   * When `forcedZoneIdx` is provided, keeps `frac` clamped within that stabilized zone
-   * so marker & active zone never disagree during hysteresis/3s dwell.
-   */
-  function hrZonePosition(bpm, forcedZoneIdx) {
-    var zones = hrTracker ? hrTracker.zones : [];
-    var bounds = hrTracker ? hrTracker.bounds : [];
-    var maxHrRef = hrTracker ? hrTracker.maxHr : 190;
-    var n = zones.length;
-    if (!n || !bpm || bpm <= 0) return { zi: 0, frac: 0.5, n: n || 1 };
-    var zi = (forcedZoneIdx != null && forcedZoneIdx >= 0 && forcedZoneIdx < n)
-      ? forcedZoneIdx
-      : global.STRIDE_HR_ZONES.zoneIndexForBpm(bpm, bounds);
-    var lo = zi === 0
-      ? Math.min(bounds[0] - 5, Math.max(35, bounds[0] - 25))
-      : bounds[zi - 1];
-    var hi = zi === n - 1
-      ? Math.max(maxHrRef, bounds[n - 2] + 20)
-      : bounds[zi];
-    var frac = (bpm - lo) / Math.max(1, hi - lo);
-    if (frac < 0.06) frac = 0.06;
-    if (frac > 0.94) frac = 0.94;
-    return { zi: zi, frac: frac, n: n };
-  }
-
   function hrBarPercent(bpm, forcedZoneIdx) {
-    var pos = hrZonePosition(bpm, forcedZoneIdx);
+    var pos = STRIDE_HUD_COMMON.hrZonePosition(hrTracker, bpm, forcedZoneIdx);
     return ((pos.zi + pos.frac) / pos.n) * 100;
-  }
-
-  function hrChartY(bpm, H) {
-    var pos = hrZonePosition(bpm, null);
-    return H - ((pos.zi + pos.frac) / pos.n) * H;
   }
 
   function updateSparkline(samples, minVal, maxVal, lineEl, areaEl, dotEl, W, H) {
@@ -367,7 +321,7 @@
         if (ageMs > winMs) ageMs = winMs;
         pts.push({
           x: W - (ageMs / winMs) * W,
-          y: hrChartY(b.v, H)
+          y: STRIDE_HUD_COMMON.hrChartY(hrTracker, b.v, H)
         });
       }
       dParts.push(STRIDE_HUD_COMMON.buildTrendPath(pts));
@@ -394,7 +348,7 @@
       if (instIdx >= zones.length) instIdx = zones.length - 1;
       var instZone = zones[instIdx];
       var instCol = brightZoneColor(instZone.color);
-      var pos = hrZonePosition(rawPulseBpm, null);
+      var pos = STRIDE_HUD_COMMON.hrZonePosition(hrTracker, rawPulseBpm, null);
       var bottomPct = ((pos.zi + pos.frac) / pos.n) * 100;
       var knobPct = Math.max(3.5, Math.min(96.5, bottomPct));
       var topPct = Math.max(10, Math.min(90, 100 - knobPct));
@@ -424,7 +378,7 @@
     els.hcElevCap.style.color = '#7d8394';
     if (hrSamples.length > 0) {
       var lastBpm = hrSamples[hrSamples.length - 1].bpm;
-      var lPos = hrZonePosition(lastBpm, null);
+      var lPos = STRIDE_HUD_COMMON.hrZonePosition(hrTracker, lastBpm, null);
       var lBottom = ((lPos.zi + lPos.frac) / lPos.n) * 100;
       var lKnob = Math.max(3.5, Math.min(96.5, lBottom));
       var lTop = Math.max(10, Math.min(90, 100 - lKnob));
@@ -478,50 +432,6 @@
     return { segs: segs, bounds: bHtml, lbls: lbls, timers: timers };
   }
 
-  function clearAllLongPressTimers() {
-    for (var i = 0; i < longPressClears.length; i++) {
-      try { longPressClears[i](); } catch (e) {}
-    }
-    longPressClears = [];
-  }
-
-  function bindSegmentLongPress(segEl, idx) {
-    var timer = null;
-    var startX = 0;
-    var startY = 0;
-    function clearT() {
-      if (timer) { clearTimeout(timer); timer = null; }
-    }
-    longPressClears.push(clearT);
-    function startHold(e) {
-      clearT();
-      if (e && e.touches && e.touches[0]) {
-        startX = e.touches[0].clientX;
-        startY = e.touches[0].clientY;
-      }
-      timer = setTimeout(function () {
-        timer = null;
-        longPressConsumed = true;
-        lockedZoneIdx = (lockedZoneIdx === idx) ? -1 : idx;
-        overLockedSince = 0;
-        updateLockedVisuals();
-      }, 550);
-    }
-    function onMove(e) {
-      if (!timer || !e || !e.touches || !e.touches[0]) return;
-      var dx = e.touches[0].clientX - startX;
-      var dy = e.touches[0].clientY - startY;
-      if (dx * dx + dy * dy > 196) clearT(); // 14px tolerance
-    }
-    segEl.addEventListener('touchstart', startHold, { passive: true });
-    segEl.addEventListener('touchmove', onMove, { passive: true });
-    segEl.addEventListener('touchend', clearT);
-    segEl.addEventListener('touchcancel', clearT);
-    segEl.addEventListener('mousedown', startHold);
-    segEl.addEventListener('mouseup', clearT);
-    segEl.addEventListener('mouseleave', clearT);
-  }
-
   function updateLockedVisuals() {
     if (!cache) return;
     for (var i = 0; i < cache.segNodes.length; i++) {
@@ -571,7 +481,7 @@
     if (hasHr && zDef) {
       var pctRes = HZ.displayPercent(hr.displayBpm, hrTracker.config, profile && profile.language);
       var badgeLabel = t('hz_zone_prefix') + ' ' + zDef.z + ' \u00b7 ' + zDef.label.toUpperCase();
-      var badgeTime = formatMmssPad(zoneSecs[zIdx]);
+      var badgeTime = STRIDE_HUD_COMMON.formatMmssPad(zoneSecs[zIdx]);
       var glow26 = HZ.hexToRgba(zDef.color, 0.27);
       var glow22 = HZ.hexToRgba(zDef.color, 0.22);
       var glow11 = HZ.hexToRgba(zDef.color, 0.11);
@@ -632,7 +542,7 @@
     for (var zi = 0; zi < zones.length; zi++) {
       var isAct = hasHr && zi === zIdx;
       var secVal = zoneSecs[zi] || 0;
-      var secStr = formatMmssPad(secVal);
+      var secStr = STRIDE_HUD_COMMON.formatMmssPad(secVal);
       if (centerMode === 'hr') {
         if (cache.segNodes[zi]) {
           if (isAct) cache.segNodes[zi].classList.add('active');
@@ -1034,12 +944,17 @@
       hcPillNodes: els.hcPills.querySelectorAll('.hc-bound-pill')
     };
 
+    var stopBubble = STRIDE_HUD_COMMON.stopBubble;
+    longPressGroup = STRIDE_HUD_COMMON.createLongPressGroup();
     for (var si = 0; si < segNodes.length; si++) {
-      bindSegmentLongPress(segNodes[si], si);
-    }
-
-    function stopBubble(e) {
-      if (e && e.stopPropagation) e.stopPropagation();
+      (function (idx) {
+        longPressGroup.bind(segNodes[idx], function () {
+          longPressConsumed = true;
+          lockedZoneIdx = (lockedZoneIdx === idx) ? -1 : idx;
+          overLockedSince = 0;
+          updateLockedVisuals();
+        }, 550);
+      })(si);
     }
     els.hcRangeSeg.addEventListener('touchstart', stopBubble, { passive: true });
     els.hcRangeSeg.addEventListener('touchend', stopBubble, { passive: false });
@@ -1201,7 +1116,7 @@
     els.mDist.textContent = dist.value;
     els.mDistUnit.textContent = dist.unit;
     els.mHr.textContent = hr.hasHr ? String(hr.displayBpm || s.pulseBpm) : '--';
-    els.mWatts.textContent = String(estimateWatts(s.speedKph, s.inclinePct));
+    els.mWatts.textContent = String(STRIDE_HUD_COMMON.estimateWatts(s.speedKph, s.inclinePct));
 
     // Bottom 2 target bubbles (Speed intentionally in MPH matching physical console keys)
     els.selMphNum.textContent = (s.selectedSpeedKph / STRIDE_UNITS.KM_PER_MI).toFixed(1);
@@ -1214,7 +1129,10 @@
   }
 
   function unmount() {
-    clearAllLongPressTimers();
+    if (longPressGroup) {
+      longPressGroup.clearAll();
+      longPressGroup = null;
+    }
     if (hrTracker) {
       hrTracker.destroy();
       hrTracker = null;

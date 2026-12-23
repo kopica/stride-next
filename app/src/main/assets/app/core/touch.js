@@ -7,6 +7,7 @@
   'use strict';
 
   function nowMs() {
+    if (global.STRIDE_UTIL && global.STRIDE_UTIL.nowMs) return global.STRIDE_UTIL.nowMs();
     return (global.performance && typeof global.performance.now === 'function')
       ? global.performance.now()
       : Date.now();
