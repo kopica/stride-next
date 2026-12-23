@@ -1,0 +1,346 @@
+/* ===========================================================================
+   STRIDE Next UI v2 — Dark Workout HUD Plugins (Track & Pacer) + Summary.
+   Strictly Android 7.0 / Chromium 51 compatible (NO flexbox `gap`, NO Grid).
+   =========================================================================== */
+
+/* ---- Shared Workout Topbar & Phase/Pause Overlays ----------------------- */
+.hud-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-grad);
+  overflow: hidden;
+}
+.hud-top {
+  position: relative;
+  height: 64px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 32px;
+  border-bottom: 1px solid rgba(255, 255, 255, .07);
+  background: transparent;
+}
+.hud-top-l { display: flex; align-items: center; }
+.hud-top-r { display: flex; align-items: center; }
+.hud-who {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, .12);
+  background: rgba(255, 255, 255, .06);
+  font-size: 16px;
+  font-weight: 600;
+  color: #f4f5f7;
+}
+.hud-who-dot {
+  width: 10px; height: 10px; border-radius: 50%; margin-right: 8px;
+}
+.hud-start-at {
+  margin-left: 16px;
+  font-size: 15px;
+  color: #8b90a0;
+  -webkit-font-feature-settings: "tnum"; font-feature-settings: "tnum"; font-variant-numeric: tabular-nums;
+}
+.hud-mode {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  padding: 6px 18px;
+  border-radius: 16px;
+  border: 1.5px solid var(--accent);
+  color: var(--accent);
+  background: rgba(57, 224, 255, .1);
+}
+.hud-mode.running {
+  border-color: rgba(48, 209, 88, .55);
+  color: #30d158;
+  background: rgba(48, 209, 88, .12);
+}
+.hud-mode.paused,
+.hud-mode.cooldown {
+  border-color: var(--warm);
+  color: var(--warm);
+  background: rgba(255, 157, 60, .12);
+}
+
+/* ---- Shared Countdown & Pause Overlays (Apple Dark Mode) ---------------- */
+.hud-ov {
+  position: absolute;
+  top: 64px; right: 0; bottom: 0; left: 0;
+  background: rgba(7, 8, 13, .95);
+  z-index: 60;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 32px;
+}
+.hud-ov.open { display: flex; }
+.hud-cd-title {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: .2em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+}
+.hud-cd-num {
+  font-size: 200px;
+  font-weight: 200;
+  line-height: 1;
+  color: #ffffff;
+  margin: 10px 0 18px;
+  -webkit-font-feature-settings: "tnum"; font-feature-settings: "tnum"; font-variant-numeric: tabular-nums;
+}
+.hud-cd-note {
+  font-size: 18px;
+  color: var(--ink-dim);
+  margin-bottom: 28px;
+}
+.hud-pause-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.hud-pause-title {
+  font-size: 50px;
+  font-weight: 700;
+  color: #ffffff;
+  letter-spacing: -.01em;
+}
+.hud-pause-sub {
+  margin-top: 8px;
+  font-size: 20px;
+  color: var(--ink-dim);
+  -webkit-font-feature-settings: "tnum"; font-feature-settings: "tnum"; font-variant-numeric: tabular-nums;
+}
+.hud-resume-box {
+  width: 100%;
+  max-width: 780px;
+  flex: none;
+  margin-bottom: 12px;
+  padding: 18px 28px;
+  border-radius: 24px;
+  border: 1px solid rgba(255, 255, 255, .11);
+  background: rgba(255, 255, 255, .045);
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+.hud-resume-lbl {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+  text-align: left;
+}
+.hud-resume-row {
+  display: flex;
+  align-items: center;
+}
+.hud-resume-val {
+  min-width: 140px;
+  font-size: 42px;
+  font-weight: 700;
+  color: #ffffff;
+  -webkit-font-feature-settings: "tnum"; font-feature-settings: "tnum"; font-variant-numeric: tabular-nums;
+  margin: 0 18px;
+  text-align: center;
+}
+.hud-step-btn {
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  font-size: 30px;
+  font-weight: 400;
+  line-height: 1;
+  border: 1px solid rgba(255, 255, 255, .14);
+  background: rgba(255, 255, 255, .07);
+  color: #ffffff;
+}
+.hud-pause-actions {
+  margin-top: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.hud-pause-actions button {
+  min-width: 260px;
+  height: 74px;
+  margin: 0 14px;
+  border-radius: 37px;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: .04em;
+}
+
+/* ---- Shared Bottom Control Bar ------------------------------------------ */
+.hud-bar {
+  height: 96px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 28px;
+  border-top: 1px solid rgba(255, 255, 255, .08);
+  background: rgba(9, 11, 18, .92);
+}
+.hud-presets {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+.hud-preset-btn {
+  min-width: 62px;
+  height: 58px;
+  padding: 0 12px;
+  margin-right: 10px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, .14);
+  background: rgba(255, 255, 255, .06);
+  color: var(--ink);
+  font-size: 19px;
+  -webkit-font-feature-settings: "tnum"; font-feature-settings: "tnum"; font-variant-numeric: tabular-nums;
+}
+.hud-preset-btn.on {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(57, 224, 255, .18);
+}
+.hud-bar-right {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.hud-fan-btn {
+  height: 64px;
+  min-width: 146px;
+  padding: 0 18px;
+  margin-right: 14px;
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, .14);
+  background: rgba(255, 255, 255, .06);
+  color: #e6e8f0;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  white-space: nowrap;
+}
+.hud-fan-btn.on {
+  border-color: #32d2ff;
+  color: #32d2ff;
+  background: rgba(50, 210, 255, .14);
+}
+.hud-stop-btn {
+  height: 68px;
+  min-width: 184px;
+  padding: 0 26px;
+  border-radius: 24px;
+  border: 2px solid #ff453a;
+  background: rgba(255, 69, 58, .22);
+  color: #ffffff;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: .16em;
+  flex: none;
+}
+.hud-stop-btn.down {
+  background: #ff453a;
+}
+
+/* =========================================================================
+   SUMMARY SCREEN (Apple Dark Mode Harmonization)
+   ========================================================================= */
+#screenSummary {
+  background: var(--bg-grad);
+}
+.sum-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 56px;
+  overflow-y: auto;
+}
+.sum-head {
+  display: flex;
+  align-items: center;
+  margin-bottom: 32px;
+}
+.sum-head h1 {
+  font-size: 46px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  color: #ffffff;
+}
+.sum-head p {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--good);
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  margin-top: 6px;
+}
+.sum-grid {
+  width: 100%;
+  max-width: 1040px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.sum-card {
+  width: 316px;
+  margin: 10px;
+  padding: 22px 24px;
+  border-radius: 22px;
+  border: 1px solid rgba(255, 255, 255, .09);
+  background: rgba(255, 255, 255, .04);
+  text-align: center;
+}
+.sum-card-k {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+}
+.sum-card-v {
+  margin-top: 10px;
+  font-size: 44px;
+  font-weight: 600;
+  color: #ffffff;
+  -webkit-font-feature-settings: "tnum"; font-feature-settings: "tnum"; font-variant-numeric: tabular-nums;
+}
+.sum-card-v small {
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--ink-dim);
+  margin-left: 4px;
+}
+.sum-actions {
+  margin-top: 36px;
+  display: flex;
+  justify-content: center;
+}
+.sum-actions button {
+  min-width: 240px;
+  height: 70px;
+  margin: 0 14px;
+  border-radius: 35px;
+  font-size: 18px;
+  font-weight: 600;
+}
+

@@ -12,7 +12,10 @@
       var q = (location.protocol === 'http:' || location.protocol === 'https:') ? ('?_=' + Date.now()) : '';
       window.__STRIDE_Q = q;
       document.write('<link rel="stylesheet" href="shell/shell.css' + q + '">');
-      document.write('<link rel="stylesheet" href="huds/huds.css' + q + '">');
+      document.write('<link rel="stylesheet" href="huds/huds-common.css' + q + '">');
+      document.write('<link rel="stylesheet" href="huds/hud-track.css' + q + '">');
+      document.write('<link rel="stylesheet" href="huds/hud-pacer.css' + q + '">');
+      document.write('<link rel="stylesheet" href="huds/hud-studio.css' + q + '">');
     })();
   </script>
 </head>
