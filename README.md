@@ -105,6 +105,20 @@ adb -s <console-ip>:5555 pull /sdcard/Android/data/dev.stride.next/files/flightb
 
 ---
 
+## Adding a New Workout HUD / Ajouter un nouvel affichage de course
+
+All workout displays live exclusively in Zone B (`app/src/main/assets/app/huds/`). To add a display plugin `<id>`:
+
+1. Create `app/src/main/assets/app/huds/hud-<id>.js` (pure ES5, Android 7.0 / Chromium 51) and register it via `STRIDE_HUDS.register({ id, nameKey, descKey, theme, previewHtml, mount, render, unmount })`, reusing `STRIDE_UTIL` and `STRIDE_HUD_COMMON` (including write-on-change DOM helpers and `readBoardLimits`).
+2. Create `app/src/main/assets/app/huds/hud-<id>.css` (Chromium 51 compatible: no `gap`, `display: grid`, `aspect-ratio`, or `scroll-snap-type`), including its `.hud-prev-<id>` thumbnail for the display picker.
+3. Add `hud_<id>_name` and `hud_<id>_desc` (plus any HUD-specific keys) to both `app/src/main/assets/app/core/lang-fr.js` and `app/src/main/assets/app/core/lang-en.js`.
+4. Reference `huds/hud-<id>.css` (after `huds/huds-common.css`) and `huds/hud-<id>.js` (after `huds/hud-common.js`) in `app/src/main/assets/app/index.html`.
+5. Run `node tools/ui-check.js --strict` and `./gradlew verifyCoreLock :engine:test :app:testDebugUnitTest :app:assembleDebug`.
+
+> **FR** : Tout nouvel affichage reste strictement en Zone B (`app/`). Créez `hud-<id>.js` (ES5, `STRIDE_HUDS.register`) et `hud-<id>.css` (compatible Chromium 51), ajoutez les clés FR/EN, déclarez les deux fichiers dans `index.html`, puis validez avec `node tools/ui-check.js --strict` et Gradle.
+
+---
+
 ## Credits & License
 
 - Derived from **[STRIDE](https://github.com/keranm/strideApp)** by The Idea Works (`Copyright 2026 The Idea Works — https://theidea.works`), licensed under the **Apache License, Version 2.0**.

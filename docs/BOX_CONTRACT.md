@@ -88,3 +88,15 @@ class MinimalTreadmillActivity : Activity() {
 1. **Never hardcode speed or incline ranges in your UI**: always generate speed presets and incline buttons dynamically from `state.minKph..state.maxKph` and `state.minGrade..state.maxGrade` reported by the machine's FitPro board.
 2. **Screen sizes & orientations**: iFit Android consoles range from 7" landscape to 22" portrait/landscape. Keep layout scaling and orientation inside `:app`.
 3. **Reporting a new treadmill board on GitHub**: trigger `box.dumpFlightBox("board-report")` from the UI or run `adb shell am broadcast -a dev.stride.next.DUMP_FLIGHTBOX`, pull the `.jsonl` trace from `files/flightbox/`, and attach it to a GitHub Issue so its trace can be added to `:engine` regression tests.
+
+---
+
+## 6. Adding a New Workout Display Plugin (Zone B)
+
+Adding a workout HUD inside `:app` requires **zero changes** to `:engine`, `:core-android`, or `core.lock`:
+
+1. Create `app/src/main/assets/app/huds/hud-<id>.js` (pure ES5) and call `STRIDE_HUDS.register({ id, nameKey, descKey, theme, previewHtml, mount, render, unmount })`. Reuse `STRIDE_UTIL` (`core/util.js`) and `STRIDE_HUD_COMMON` (`huds/hud-common.js`: `normalize`, `readBoardLimits`, `createHrTracker`, DOM write-on-change helpers, overlays).
+2. Create `app/src/main/assets/app/huds/hud-<id>.css` (Chromium 51 compatible: no `gap`, `display: grid`, `aspect-ratio`, `scroll-snap-type`), including its `.hud-prev-<id>` picker thumbnail.
+3. Add `hud_<id>_name` and `hud_<id>_desc` (plus any custom strings) to both `core/lang-fr.js` and `core/lang-en.js`.
+4. Add `huds/hud-<id>.css` (after `huds-common.css`) and `huds/hud-<id>.js` (after `hud-common.js`) to `app/src/main/assets/app/index.html`.
+5. Validate with `node tools/ui-check.js --strict` and `./gradlew verifyCoreLock :engine:test :app:testDebugUnitTest :app:assembleDebug`.
