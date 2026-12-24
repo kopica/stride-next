@@ -1,0 +1,118 @@
+package dev.stride.next.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class UserProfilePatchTest {
+
+    private fun baseProfile(): UserProfile = UserProfile(
+        id = "alice",
+        name = "Alice",
+        color = "#39e0ff",
+        icon = "runner",
+        language = "fr",
+        unitSystem = "metric",
+        speedMode = "speed",
+        hudId = "track",
+        centerView = "track",
+        hr = HrPrefs(
+            source = "strap",
+            address = "AA:BB:CC:DD:EE:01",
+            name = "Polar H10",
+            zoneConfig = HeartRateZoneConfig(age = 38, zoneCount = 5, calculationMethod = "PERCENT_MAX"),
+        ),
+        workout = WorkoutPrefs(warmupMin = 2, warmupKph = 3.5, cooldownMin = 3),
+        history = listOf(WorkoutSession(timestampMs = 1_000L, durationSec = 600, distanceM = 1_500.0, mode = "free")),
+    )
+
+    @Test
+    fun partialPatchPreservesUntouchedFields() {
+        val patched = baseProfile().applyPatch(mapOf("language" to "en"))
+        assertEquals("en", patched.language)
+        assertEquals("Alice", patched.name)
+        assertEquals("AA:BB:CC:DD:EE:01", patched.hr.address)
+        assertEquals("Polar H10", patched.hr.name)
+        assertEquals("strap", patched.hr.source)
+        assertEquals(38, patched.hr.zoneConfig.age)
+        assertEquals(2, patched.workout.warmupMin)
+        assertEquals(3.5, patched.workout.warmupKph, 1e-6)
+        assertEquals(3, patched.workout.cooldownMin)
+        assertEquals(1, patched.history.size)
+    }
+
+    @Test
+    fun invalidEnumsAndFormattingAreNormalized() {
+        val longIcon = "abcdefghijklmnopqrstuvwxyz123456"
+        val patched = baseProfile().applyPatch(
+            mapOf(
+                "hudId" to "BAD HUD!!",
+                "centerView" to "unknown",
+                "speedMode" to "invalid",
+                "unitSystem" to "furlongs",
+                "language" to "de",
+                "color" to "not-a-color",
+                "icon" to "  $longIcon  ",
+                "name" to "  Marie   Claire  ",
+            )
+        )
+        assertEquals(AppConfigDefaults.DEFAULT_HUD_ID, patched.hudId)
+        assertEquals(AppConfigDefaults.DEFAULT_CENTER_VIEW, patched.centerView)
+        assertEquals(AppConfigDefaults.DEFAULT_SPEED_MODE, patched.speedMode)
+        assertEquals(AppConfigDefaults.DEFAULT_UNIT_SYSTEM, patched.unitSystem)
+        assertEquals(AppConfigDefaults.DEFAULT_LANG, patched.language)
+        assertEquals(AppConfigDefaults.DEFAULT_AVATAR_COLOR, patched.color)
+        assertEquals(24, patched.icon.length)
+        assertEquals("Marie Claire", patched.name)
+    }
+
+    @Test
+    fun workoutBoundsAreClamped() {
+        val low = baseProfile().applyPatch(
+            mapOf("warmupMin" to -2, "cooldownMin" to -1, "warmupKph" to 0.5)
+        )
+        assertEquals(0, low.workout.warmupMin)
+        assertEquals(0, low.workout.cooldownMin)
+        assertEquals(AppConfigDefaults.MIN_WARMUP_KPH, low.workout.warmupKph, 1e-6)
+
+        val high = baseProfile().applyPatch(
+            mapOf("warmupMin" to 99, "cooldownMin" to 10, "warmupKph" to 12.0)
+        )
+        assertEquals(5, high.workout.warmupMin)
+        assertEquals(5, high.workout.cooldownMin)
+        assertEquals(AppConfigDefaults.MAX_WARMUP_KPH, high.workout.warmupKph, 1e-6)
+
+        val zeroSpeed = baseProfile().applyPatch(mapOf("warmupKph" to 0.0))
+        assertEquals(AppConfigDefaults.DEFAULT_WARMUP_KPH, zeroSpeed.workout.warmupKph, 1e-6)
+    }
+
+    @Test
+    fun hrZoneConfigPatchValidatesManualBounds() {
+        val valid = baseProfile().applyPatch(
+            mapOf(
+                "hrZoneConfig" to mapOf(
+                    "age" to 42,
+                    "zoneCount" to 4,
+                    "calculationMethod" to "MANUAL",
+                    "manualBoundsBpm" to listOf(120, 140, 160),
+                )
+            )
+        )
+        assertEquals(42, valid.hr.zoneConfig.age)
+        assertEquals(4, valid.hr.zoneConfig.zoneCount)
+        assertEquals("MANUAL", valid.hr.zoneConfig.calculationMethod)
+        assertEquals(listOf(120, 140, 160), valid.hr.zoneConfig.manualBoundsBpm)
+
+        val invalid = baseProfile().applyPatch(
+            mapOf(
+                "hrZoneConfig" to mapOf(
+                    "zoneCount" to 4,
+                    "calculationMethod" to "MANUAL",
+                    "manualBoundsBpm" to listOf(150, 140, 160),
+                )
+            )
+        )
+        assertEquals("PERCENT_MAX", invalid.hr.zoneConfig.calculationMethod)
+        assertTrue(invalid.hr.zoneConfig.manualBoundsBpm.isEmpty())
+    }
+}

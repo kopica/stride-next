@@ -25,6 +25,79 @@
     return v < lo ? lo : (v > hi ? hi : v);
   }
 
+  var HUD_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+  var HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+  function normStr(v) { return v == null ? '' : String(v).trim(); }
+  function normalizeLanguage(raw) { return normStr(raw).toLowerCase() === 'en' ? 'en' : 'fr'; }
+  function normalizeUnitSystem(raw) { return normStr(raw).toLowerCase() === 'imperial' ? 'imperial' : 'metric'; }
+  function normalizeSpeedMode(raw) {
+    var s = normStr(raw).toLowerCase();
+    return (s === 'pace' || s === 'both') ? s : 'speed';
+  }
+  function normalizeCenterView(raw) {
+    var s = normStr(raw).toLowerCase();
+    return (s === 'hr' || s === 'hr_chart') ? s : 'track';
+  }
+  function normalizeHudId(raw) {
+    var s = normStr(raw).toLowerCase();
+    return HUD_ID_RE.test(s) ? s : 'track';
+  }
+  function normalizeHrSource(raw) {
+    var s = normStr(raw).toLowerCase();
+    return (s === 'strap' || s === 'grips') ? s : 'auto';
+  }
+  function normalizeColor(raw, fallback) {
+    var s = normStr(raw);
+    return HEX_COLOR_RE.test(s) ? s.toLowerCase() : (fallback || '#39e0ff');
+  }
+  function normalizeName(raw) {
+    return normStr(raw).replace(/\s+/g, ' ').slice(0, 20);
+  }
+  function isStrictlyIncreasingBounds(arr) {
+    if (!arr || !arr.length) return false;
+    if (arr[0] < 40 || arr[arr.length - 1] > 230) return false;
+    for (var i = 0; i < arr.length - 1; i++) {
+      if (!(arr[i] < arr[i + 1])) return false;
+    }
+    return true;
+  }
+  function normalizeHrZoneConfig(zc) {
+    var src = zc || {};
+    var cntNum = parseInt(src.zoneCount, 10);
+    var cnt = clamp(isNaN(cntNum) ? 5 : cntNum, 3, 5);
+    var ageNum = parseInt(src.age, 10);
+    var age = clamp(isNaN(ageNum) ? 35 : ageNum, 10, 100);
+    var fRaw = normStr(src.maxHrFormula).toUpperCase();
+    var formula = (fRaw === 'TANAKA' || fRaw === 'MANUAL') ? fRaw : 'FOX';
+    var cmNum = parseInt(src.customMaxHr, 10);
+    var customMaxHr = clamp(isNaN(cmNum) ? 190 : cmNum, 120, 230);
+    var rNum = parseInt(src.restingHr, 10);
+    var restingHr = clamp(isNaN(rNum) ? 60 : rNum, 30, 120);
+    var lNum = parseInt(src.lthr, 10);
+    var lthr = (!isNaN(lNum) && lNum > 0) ? clamp(lNum, 80, 220) : 0;
+    var mRaw = normStr(src.calculationMethod).toUpperCase();
+    var method = (mRaw === 'KARVONEN_HRR' || mRaw === 'PERCENT_LTHR' || mRaw === 'MANUAL') ? mRaw : 'PERCENT_MAX';
+    var rawManual = Array.isArray(src.manualBoundsBpm) ? src.manualBoundsBpm : [];
+    var parsedManual = [];
+    for (var i = 0; i < rawManual.length; i++) {
+      var bv = parseInt(rawManual[i], 10);
+      if (!isNaN(bv)) parsedManual.push(bv);
+    }
+    var cleanManual = (parsedManual.length === cnt - 1 && isStrictlyIncreasingBounds(parsedManual)) ? parsedManual : [];
+    if (method === 'MANUAL' && !cleanManual.length) method = 'PERCENT_MAX';
+    return {
+      age: age,
+      maxHrFormula: formula,
+      customMaxHr: customMaxHr,
+      restingHr: restingHr,
+      lthr: lthr,
+      calculationMethod: method,
+      zoneCount: cnt,
+      manualBoundsBpm: cleanManual
+    };
+  }
+
   var defaultDoc = {
     schemaVersion: 1,
     global: {
@@ -406,27 +479,40 @@
       var p = findProfile(id);
       var patch = safeParse(patchJson, null);
       if (!p || !patch) return JSON.stringify({ ok: false, error: 'not_found', state: buildState() });
-      if (patch.color) p.color = patch.color;
-      if (patch.icon !== undefined) p.icon = String(patch.icon || '').slice(0, 24);
-      if (patch.language) p.language = patch.language;
-      if (patch.unitSystem) p.unitSystem = patch.unitSystem;
-      if (patch.speedMode) p.speedMode = patch.speedMode;
-      if (patch.hudId) p.hudId = patch.hudId;
-      if (patch.centerView) p.centerView = patch.centerView;
-      if (patch.hrSource) p.hr.source = patch.hrSource;
+      if (patch.name !== undefined && !p.isGuest) {
+        var nextName = normalizeName(patch.name);
+        if (nextName) p.name = nextName;
+      }
+      if (patch.color !== undefined) p.color = normalizeColor(patch.color, p.color);
+      if (patch.icon !== undefined) p.icon = normStr(patch.icon).slice(0, 24);
+      if (patch.language !== undefined) p.language = normalizeLanguage(patch.language);
+      if (patch.unitSystem !== undefined) p.unitSystem = normalizeUnitSystem(patch.unitSystem);
+      if (patch.speedMode !== undefined) p.speedMode = normalizeSpeedMode(patch.speedMode);
+      if (patch.hudId !== undefined) p.hudId = normalizeHudId(patch.hudId);
+      if (patch.centerView !== undefined) p.centerView = normalizeCenterView(patch.centerView);
+      if (patch.hrSource !== undefined) p.hr.source = normalizeHrSource(patch.hrSource);
       if (patch.hrZoneConfig && typeof patch.hrZoneConfig === 'object') {
         var curZc = p.hr.zoneConfig || {};
-        var nextZc = {};
+        var mergedZc = {};
         var keys = ['age', 'maxHrFormula', 'customMaxHr', 'restingHr', 'lthr', 'calculationMethod', 'zoneCount', 'manualBoundsBpm'];
         for (var ki = 0; ki < keys.length; ki++) {
           var k = keys[ki];
-          nextZc[k] = (patch.hrZoneConfig[k] !== undefined) ? patch.hrZoneConfig[k] : curZc[k];
+          mergedZc[k] = (patch.hrZoneConfig[k] !== undefined) ? patch.hrZoneConfig[k] : curZc[k];
         }
-        p.hr.zoneConfig = nextZc;
+        p.hr.zoneConfig = normalizeHrZoneConfig(mergedZc);
       }
-      if (patch.warmupMin != null) p.workout.warmupMin = clamp(Number(patch.warmupMin) || 0, 0, 5);
-      if (patch.warmupKph != null) p.workout.warmupKph = clamp(Number(patch.warmupKph) || 3.0, 1.6, 6.0);
-      if (patch.cooldownMin != null) p.workout.cooldownMin = clamp(Number(patch.cooldownMin) || 0, 0, 5);
+      if (patch.warmupMin != null) {
+        var wm = Number(patch.warmupMin);
+        if (!isNaN(wm)) p.workout.warmupMin = Math.round(clamp(wm, 0, 5));
+      }
+      if (patch.warmupKph != null) {
+        var wk = Number(patch.warmupKph);
+        p.workout.warmupKph = (isFinite(wk) && wk > 0) ? clamp(wk, 1.6, 6.0) : 3.0;
+      }
+      if (patch.cooldownMin != null) {
+        var cm = Number(patch.cooldownMin);
+        if (!isNaN(cm)) p.workout.cooldownMin = Math.round(clamp(cm, 0, 5));
+      }
       if (!p.isGuest) saveDoc();
       return JSON.stringify({ ok: true, profile: clone(p), state: buildState() });
     },

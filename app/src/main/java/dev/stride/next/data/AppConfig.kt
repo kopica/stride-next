@@ -486,6 +486,54 @@ data class UserProfile(
         history = history.sortedByDescending { it.timestampMs }.take(30),
     )
 
+    /** Applies a partial JSON patch map (from WebView `saveProfileJson`) and returns a normalized profile. */
+    fun applyPatch(patch: Map<String, Any?>): UserProfile {
+        val curZc = hr.zoneConfig
+        val zcPatch = patch["hrZoneConfig"] as? Map<*, *>
+        val nextZc = if (zcPatch != null) {
+            @Suppress("UNCHECKED_CAST")
+            val zm = zcPatch as Map<String, Any?>
+            val manualRaw = if ("manualBoundsBpm" in zm) {
+                (zm["manualBoundsBpm"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: curZc.manualBoundsBpm
+            } else {
+                curZc.manualBoundsBpm
+            }
+            curZc.copy(
+                age = if ("age" in zm) zm.int("age", curZc.age) else curZc.age,
+                maxHrFormula = if ("maxHrFormula" in zm) zm.str("maxHrFormula", curZc.maxHrFormula) else curZc.maxHrFormula,
+                customMaxHr = if ("customMaxHr" in zm) zm.int("customMaxHr", curZc.customMaxHr) else curZc.customMaxHr,
+                restingHr = if ("restingHr" in zm) zm.int("restingHr", curZc.restingHr) else curZc.restingHr,
+                lthr = if ("lthr" in zm) zm.int("lthr", curZc.lthr) else curZc.lthr,
+                calculationMethod = if ("calculationMethod" in zm) zm.str("calculationMethod", curZc.calculationMethod) else curZc.calculationMethod,
+                zoneCount = if ("zoneCount" in zm) zm.int("zoneCount", curZc.zoneCount) else curZc.zoneCount,
+                manualBoundsBpm = manualRaw,
+            ).normalized()
+        } else {
+            curZc
+        }
+        val nextHr = hr.copy(
+            source = if ("hrSource" in patch) patch.str("hrSource", hr.source) else hr.source,
+            zoneConfig = nextZc,
+        ).normalized()
+        val nextWorkout = workout.copy(
+            warmupMin = if ("warmupMin" in patch) patch.int("warmupMin", workout.warmupMin) else workout.warmupMin,
+            warmupKph = if ("warmupKph" in patch) patch.dbl("warmupKph", workout.warmupKph) else workout.warmupKph,
+            cooldownMin = if ("cooldownMin" in patch) patch.int("cooldownMin", workout.cooldownMin) else workout.cooldownMin,
+        )
+        return copy(
+            name = if ("name" in patch) patch.str("name", name) else name,
+            color = if ("color" in patch) patch.str("color", color) else color,
+            icon = if ("icon" in patch) patch.str("icon", icon) else icon,
+            language = if ("language" in patch) patch.str("language", language) else language,
+            unitSystem = if ("unitSystem" in patch) patch.str("unitSystem", unitSystem) else unitSystem,
+            speedMode = if ("speedMode" in patch) patch.str("speedMode", speedMode) else speedMode,
+            hudId = if ("hudId" in patch) patch.str("hudId", hudId) else hudId,
+            centerView = if ("centerView" in patch) patch.str("centerView", centerView) else centerView,
+            hr = nextHr,
+            workout = nextWorkout,
+        ).normalized()
+    }
+
     fun toMap(): Map<String, Any?> {
         val n = normalized()
         val out = LinkedHashMap<String, Any?>()

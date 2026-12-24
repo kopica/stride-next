@@ -34,6 +34,7 @@ import java.util.concurrent.ConcurrentHashMap
  * - [connected] becomes true only once HR notifications are actually subscribed (CCCD ACK)
  *   or delivering BPM, preventing permanent "Connected · 0 bpm" zombie states.
  */
+@SuppressLint("MissingPermission")
 class HeartRate(
     context: Context,
     var onBpmChanged: ((String, Int) -> Unit)? = null,
@@ -112,7 +113,6 @@ class HeartRate(
 
     override fun activeAddress(): String = wanted
 
-    @SuppressLint("MissingPermission")
     override fun scan() {
         synchronized(bleLock) {
             val a = adapter ?: return
@@ -153,14 +153,12 @@ class HeartRate(
         }
     }
 
-    @SuppressLint("MissingPermission")
     override fun stopScan() {
         synchronized(bleLock) {
             stopScanLocked(resumeSeek = true)
         }
     }
 
-    @SuppressLint("MissingPermission")
     private fun stopScanLocked(resumeSeek: Boolean = false) {
         cancelRunnable(scanTimeoutRunnable)
         scanTimeoutRunnable = null
@@ -180,7 +178,6 @@ class HeartRate(
     }
 
     private val scanCallback = object : ScanCallback() {
-        @SuppressLint("MissingPermission")
         override fun onScanResult(type: Int, result: ScanResult) {
             val dev = result.device ?: return
             val hasHrUuid = result.scanRecord?.serviceUuids?.any { it.uuid == SERVICE } == true
@@ -214,7 +211,6 @@ class HeartRate(
         .take(25)
         .map { HeartRateDevice(it.address, it.name, it.rssi) }
 
-    @SuppressLint("MissingPermission")
     private fun findBonded(address: String): BluetoothDevice? = try {
         adapter?.bondedDevices?.firstOrNull {
             it.type != BluetoothDevice.DEVICE_TYPE_CLASSIC &&
@@ -238,7 +234,6 @@ class HeartRate(
         }
     }
 
-    @SuppressLint("MissingPermission")
     override fun connect(address: String) {
         if (address.isBlank()) return
         val notifyZero: Boolean
@@ -255,7 +250,6 @@ class HeartRate(
         if (notifyZero) onBpmChanged?.invoke("", 0)
     }
 
-    @SuppressLint("MissingPermission")
     private fun seekLocked() {
         val address = wanted
         if (address.isBlank() || seeking || scanning || gatt != null) return
@@ -304,7 +298,6 @@ class HeartRate(
         handler.postDelayed(r, SEEK_MS)
     }
 
-    @SuppressLint("MissingPermission")
     private fun stopSeekLocked() {
         cancelRunnable(seekTimeoutRunnable)
         seekTimeoutRunnable = null
@@ -316,7 +309,6 @@ class HeartRate(
     }
 
     private val seekCallback = object : ScanCallback() {
-        @SuppressLint("MissingPermission")
         override fun onScanResult(type: Int, result: ScanResult) {
             val dev = result.device ?: return
             synchronized(bleLock) {
@@ -338,7 +330,6 @@ class HeartRate(
         }
     }
 
-    @SuppressLint("MissingPermission")
     private fun openLocked(dev: BluetoothDevice?, autoConnect: Boolean) {
         if (dev == null || wanted.isBlank()) return
         closeGattLocked()
@@ -362,7 +353,6 @@ class HeartRate(
         }
     }
 
-    @SuppressLint("MissingPermission")
     private fun armHandshakeWatchdogLocked(g: BluetoothGatt) {
         cancelRunnable(handshakeTimeoutRunnable)
         val r = Runnable {
@@ -379,7 +369,6 @@ class HeartRate(
         handler.postDelayed(r, HANDSHAKE_TIMEOUT_MS)
     }
 
-    @SuppressLint("MissingPermission")
     private fun giveBackgroundUpEventuallyLocked(g: BluetoothGatt) {
         cancelRunnable(bgGiveUpRunnable)
         val r = Runnable {
@@ -394,7 +383,6 @@ class HeartRate(
         handler.postDelayed(r, BACKGROUND_GIVE_UP_MS)
     }
 
-    @SuppressLint("MissingPermission")
     private fun closeGattLocked() {
         cancelRunnable(bgGiveUpRunnable)
         bgGiveUpRunnable = null
@@ -431,7 +419,6 @@ class HeartRate(
         handler.postDelayed(r, delay)
     }
 
-    @SuppressLint("MissingPermission")
     override fun disconnect() {
         synchronized(bleLock) {
             disconnectLocked()
@@ -439,7 +426,6 @@ class HeartRate(
         onBpmChanged?.invoke("", 0)
     }
 
-    @SuppressLint("MissingPermission")
     private fun disconnectLocked() {
         wanted = ""
         retryCount = 0
@@ -455,7 +441,6 @@ class HeartRate(
         battery = -1
     }
 
-    @SuppressLint("MissingPermission")
     private fun discoverLocked(g: BluetoothGatt, attempt: Int) {
         cancelRunnable(discoverRunnable)
         val delay = if (attempt == 1) DISCOVERY_DELAY_MS else DISCOVERY_RETRY_MS
@@ -480,7 +465,6 @@ class HeartRate(
         handler.postDelayed(r, delay)
     }
 
-    @SuppressLint("MissingPermission")
     private fun failAndReconnectLocked(g: BluetoothGatt) {
         if (g !== gatt) return
         connected = false
@@ -496,7 +480,6 @@ class HeartRate(
     }
 
     private val callback = object : BluetoothGattCallback() {
-        @SuppressLint("MissingPermission")
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
             synchronized(bleLock) {
                 if (g !== gatt) {
@@ -524,7 +507,6 @@ class HeartRate(
             onBpmChanged?.invoke("", 0)
         }
 
-        @SuppressLint("MissingPermission")
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
             var notifyZero = false
             synchronized(bleLock) {
@@ -567,7 +549,6 @@ class HeartRate(
             if (notifyZero) onBpmChanged?.invoke("", 0)
         }
 
-        @SuppressLint("MissingPermission")
         private fun retrySubscribeOrReconnectLocked(g: BluetoothGatt): Boolean {
             if (subscribeRetries < SUBSCRIBE_TRIES) {
                 subscribeRetries++
@@ -578,7 +559,6 @@ class HeartRate(
             return true
         }
 
-        @SuppressLint("MissingPermission")
         override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
             var notifyZero = false
             synchronized(bleLock) {
