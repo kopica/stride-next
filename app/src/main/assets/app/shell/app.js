@@ -126,6 +126,24 @@
         } else {
           workoutProfile().centerView = v;
         }
+      },
+      saveHudPrefs: function (hudId, partialPrefs) {
+        if (!hudId || !partialPrefs || typeof partialPrefs !== 'object') return;
+        var hp = {};
+        hp[hudId] = partialPrefs;
+        if (appState.activeProfile) {
+          var res = STRIDE_BRIDGE.saveProfile(appState.activeProfile.id, { hudPrefs: hp });
+          if (res && res.state) syncState(res.state, true);
+        } else {
+          var wp = workoutProfile();
+          wp.extensions = wp.extensions || {};
+          wp.extensions.hudPrefs = wp.extensions.hudPrefs || {};
+          var cur = wp.extensions.hudPrefs[hudId] || {};
+          for (var k in partialPrefs) {
+            if (partialPrefs.hasOwnProperty(k)) cur[k] = partialPrefs[k];
+          }
+          wp.extensions.hudPrefs[hudId] = cur;
+        }
       }
     };
   }

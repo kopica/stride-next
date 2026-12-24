@@ -26,6 +26,7 @@
   }
 
   var HUD_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+  var PREF_KEY_RE = /^[a-zA-Z0-9_-]{1,32}$/;
   var HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
   function normStr(v) { return v == null ? '' : String(v).trim(); }
@@ -96,6 +97,38 @@
       zoneCount: cnt,
       manualBoundsBpm: cleanManual
     };
+  }
+  function mergeHudPrefs(existingExt, hudPrefsPatch) {
+    var extOut = clone(existingExt || {}) || {};
+    var all = (extOut.hudPrefs && typeof extOut.hudPrefs === 'object') ? extOut.hudPrefs : {};
+    for (var rawHud in hudPrefsPatch) {
+      if (!hudPrefsPatch.hasOwnProperty(rawHud)) continue;
+      var hudKey = normStr(rawHud).toLowerCase();
+      if (!HUD_ID_RE.test(hudKey)) continue;
+      var subPatch = hudPrefsPatch[rawHud];
+      if (!subPatch || typeof subPatch !== 'object' || Array.isArray(subPatch)) continue;
+      var target = (all[hudKey] && typeof all[hudKey] === 'object') ? all[hudKey] : {};
+      for (var rk in subPatch) {
+        if (!subPatch.hasOwnProperty(rk)) continue;
+        var k = normStr(rk);
+        if (!PREF_KEY_RE.test(k)) continue;
+        var rv = subPatch[rk];
+        if (rv === null) {
+          delete target[k];
+        } else if (typeof rv === 'boolean') {
+          target[k] = rv;
+        } else if (typeof rv === 'number' && isFinite(rv)) {
+          target[k] = rv;
+        } else if (typeof rv === 'string') {
+          target[k] = normStr(rv).slice(0, 32);
+        }
+      }
+      if (Object.keys(target).length) all[hudKey] = target;
+      else delete all[hudKey];
+    }
+    if (Object.keys(all).length) extOut.hudPrefs = all;
+    else delete extOut.hudPrefs;
+    return extOut;
   }
 
   var defaultDoc = {
@@ -512,6 +545,9 @@
       if (patch.cooldownMin != null) {
         var cm = Number(patch.cooldownMin);
         if (!isNaN(cm)) p.workout.cooldownMin = Math.round(clamp(cm, 0, 5));
+      }
+      if (patch.hudPrefs && typeof patch.hudPrefs === 'object') {
+        p.extensions = mergeHudPrefs(p.extensions, patch.hudPrefs);
       }
       if (!p.isGuest) saveDoc();
       return JSON.stringify({ ok: true, profile: clone(p), state: buildState() });

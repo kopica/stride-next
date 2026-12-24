@@ -620,7 +620,8 @@
     var p = (ctx && ctx.appState && ctx.appState.activeProfile) || { name: 'Guest', color: '#39e0ff', unitSystem: 'metric', speedMode: 'speed', centerView: 'track' };
     currentProfile = p;
     centerMode = (p.centerView === 'hr' || p.centerView === 'hr_chart') ? p.centerView : 'track';
-    hcRange = '10m';
+    var savedTrack = (p && p.extensions && p.extensions.hudPrefs && p.extensions.hudPrefs.track) || {};
+    hcRange = (savedTrack.hcRange === '30m' || savedTrack.hcRange === 'all') ? savedTrack.hcRange : '10m';
     sessionStartAt = Date.now();
     ignoreCenterTapUntil = 0;
     speedSamples = [];
@@ -957,6 +958,7 @@
           var nextRange = btn.getAttribute('data-hcrange') || '10m';
           if (nextRange !== hcRange) {
             hcRange = nextRange;
+            if (actions && actions.saveHudPrefs) actions.saveHudPrefs('track', { hcRange: hcRange });
             updateHrZoneChart(hrSamples, Date.now());
             if (lastRenderArgs) {
               syncHrCardsDom(lastRenderArgs.now, lastRenderArgs.hr, lastRenderArgs.profile, lastRenderArgs.rawBpm);
@@ -984,6 +986,7 @@
       applyCenterMode();
       if (actions && actions.setCenterView) actions.setCenterView(centerMode);
     });
+    syncHcHeaderAndAxis(resolveHcWindow(hrSamples, Date.now()));
     applyCenterMode();
 
     updateSparkline([], 0, boardMaxKph, els.spdLine, els.spdArea, els.spdDot, 228, 64);

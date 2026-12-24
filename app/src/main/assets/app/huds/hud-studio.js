@@ -286,12 +286,25 @@
     return key === '10m' ? '30m' : (key === '30m' ? 'all' : '10m');
   }
 
-  function buildRangeCycleHtml(elName) {
+  function buildRangeCycleHtml(elName, rangeKey) {
     return '' +
       '<button type="button" class="stu-range-cycle" data-el="' + elName + '">' +
         ICO_RANGE_CLOCK +
-        '<span data-el="' + elName + 'Lbl">' + esc(t('stu_range_10m')) + '</span>' +
+        '<span data-el="' + elName + 'Lbl">' + esc(rangeLabel(rangeKey)) + '</span>' +
       '</button>';
+  }
+
+  function readStudioPrefs(profile) {
+    var ext = profile && profile.extensions;
+    var all = ext && ext.hudPrefs;
+    var saved = (all && all.studio && typeof all.studio === 'object') ? all.studio : {};
+    return {
+      leftPage: (saved.leftPage === 1) ? 1 : 0,
+      rightPage: (saved.rightPage === 1 || saved.rightPage === 2) ? saved.rightPage : 0,
+      hrRange: (saved.hrRange === '30m' || saved.hrRange === 'all') ? saved.hrRange : '10m',
+      spRange: (saved.spRange === '30m' || saved.spRange === 'all') ? saved.spRange : '10m',
+      hcTimeMode: (saved.hcTimeMode === 'session') ? 'session' : 'zone'
+    };
   }
 
   function buildZonePillsHtml() {
@@ -1105,11 +1118,12 @@
     limits = STRIDE_HUD_COMMON.readBoardLimits(true);
     lastLimitsSig = limits.sig;
 
-    leftPage = 0;
-    rightPage = 0;
-    hrRange = '10m';
-    hcTimeMode = 'zone';
-    spRange = '10m';
+    var savedPrefs = readStudioPrefs(p);
+    leftPage = savedPrefs.leftPage;
+    rightPage = savedPrefs.rightPage;
+    hrRange = savedPrefs.hrRange;
+    hcTimeMode = savedPrefs.hcTimeMode;
+    spRange = savedPrefs.spRange;
     sessionStartAt = Date.now();
     lastSampleAt = 0;
     hrSamples = [];
@@ -1239,7 +1253,7 @@
                     '</div>' +
                     '<button type="button" class="stu-hc-metric stu-hc-timebtn" data-el="hcTimeBtn">' +
                       '<div class="stu-hc-mid-val" data-el="hcTimeVal">--:--</div>' +
-                      '<div class="stu-hc-sublbl" data-el="hcTimeLbl">' + esc(t('stu_time_in_zone')) + '</div>' +
+                      '<div class="stu-hc-sublbl" data-el="hcTimeLbl">' + esc(hcTimeMode === 'session' ? t('stu_session_tag') : t('stu_time_in_zone')) + '</div>' +
                     '</button>' +
                   '</div>' +
                   '<div class="stu-hr-box">' +
@@ -1258,9 +1272,10 @@
                               '<stop offset="100%" stop-color="#64748B"/>' +
                             '</linearGradient>' +
                             '<linearGradient id="stuHcAreaMaskGrad" data-el="hcAreaMaskGrad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="' + HC_H + '">' +
-                              '<stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.34"/>' +
-                              '<stop offset="72%" stop-color="#FFFFFF" stop-opacity="0.10"/>' +
-                              '<stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>' +
+                              '<stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.45"/>' +
+                              '<stop offset="60%" stop-color="#FFFFFF" stop-opacity="0.28"/>' +
+                              '<stop offset="88%" stop-color="#FFFFFF" stop-opacity="0.16"/>' +
+                              '<stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.08"/>' +
                             '</linearGradient>' +
                             '<mask id="stuHcAreaMask" maskUnits="userSpaceOnUse" x="0" y="0" width="' + SVG_W + '" height="' + HC_H + '">' +
                               '<rect x="0" y="0" width="' + SVG_W + '" height="' + HC_H + '" fill="url(#stuHcAreaMaskGrad)"/>' +
@@ -1289,7 +1304,7 @@
                   '</div>' +
                   '<div class="stu-chart-foot">' +
                     '<div class="stu-axis" data-el="hcAxis"><span>' + esc(t('stu_axis_min', { n: 10 })) + '</span><span>' + esc(t('stu_axis_min', { n: 5 })) + '</span><span>' + esc(t('hc_now_short')) + '</span></div>' +
-                    buildRangeCycleHtml('hcRangeBtn') +
+                    buildRangeCycleHtml('hcRangeBtn', hrRange) +
                   '</div>' +
                 '</div>' +
               '</div>' +
@@ -1353,7 +1368,7 @@
                   '</div>' +
                   '<div class="stu-chart-foot">' +
                     '<div class="stu-axis" data-el="spCombAxis"><span>' + esc(t('stu_axis_min', { n: 10 })) + '</span><span>' + esc(t('stu_axis_min', { n: 8 })) + '</span><span>' + esc(t('stu_axis_min', { n: 6 })) + '</span><span>' + esc(t('stu_axis_min', { n: 4 })) + '</span><span>' + esc(t('stu_axis_min', { n: 2 })) + '</span><span>' + esc(t('hc_now_short')) + '</span></div>' +
-                    buildRangeCycleHtml('spCombRangeBtn') +
+                    buildRangeCycleHtml('spCombRangeBtn', spRange) +
                   '</div>' +
                 '</div>' +
 
@@ -1405,7 +1420,7 @@
                   '</div>' +
                   '<div class="stu-chart-foot">' +
                     '<div class="stu-axis" data-el="spStackAxis"><span>' + esc(t('stu_axis_min', { n: 10 })) + '</span><span>' + esc(t('stu_axis_min', { n: 8 })) + '</span><span>' + esc(t('stu_axis_min', { n: 6 })) + '</span><span>' + esc(t('stu_axis_min', { n: 4 })) + '</span><span>' + esc(t('stu_axis_min', { n: 2 })) + '</span><span>' + esc(t('hc_now_short')) + '</span></div>' +
-                    buildRangeCycleHtml('spStackRangeBtn') +
+                    buildRangeCycleHtml('spStackRangeBtn', spRange) +
                   '</div>' +
                 '</div>' +
 
@@ -1600,6 +1615,9 @@
 
     // Bind cycling range icon buttons
     var stopBubble = STRIDE_HUD_COMMON.stopBubble;
+    function savePref(patch) {
+      if (actions && actions.saveHudPrefs) actions.saveHudPrefs('studio', patch);
+    }
     function isolateTap(el) {
       if (!el) return;
       el.addEventListener('touchstart', stopBubble, { passive: true });
@@ -1613,9 +1631,11 @@
         stopBubble(e);
         if (isHr) {
           hrRange = nextRange(hrRange);
+          savePref({ hrRange: hrRange });
           updateHrChartSvg(Date.now());
         } else {
           spRange = nextRange(spRange);
+          savePref({ spRange: spRange });
           updateMotionCharts(Date.now());
         }
       });
@@ -1627,6 +1647,7 @@
     STRIDE_TOUCH.tap(els.hcTimeBtn, function (e) {
       stopBubble(e);
       hcTimeMode = (hcTimeMode === 'zone') ? 'session' : 'zone';
+      savePref({ hcTimeMode: hcTimeMode });
       if (lastRenderArgs) {
         syncHrAndStatsDom(lastRenderArgs.now, lastRenderArgs.s, lastRenderArgs.hr, lastRenderArgs.profile);
       }
@@ -1638,6 +1659,7 @@
         STRIDE_TOUCH.tap(btn, function (e) {
           stopBubble(e);
           leftPage = parseInt(btn.getAttribute('data-lidx'), 10) || 0;
+          savePref({ leftPage: leftPage });
           syncCardPages();
         });
       })(cache.leftDots[li]);
@@ -1647,16 +1669,19 @@
         STRIDE_TOUCH.tap(btn, function (e) {
           stopBubble(e);
           rightPage = parseInt(btn.getAttribute('data-ridx'), 10) || 0;
+          savePref({ rightPage: rightPage });
           syncCardPages();
         });
       })(cache.rightDots[ri]);
     }
     bindCardSwipe(els.leftCard, function (d) {
       leftPage = (leftPage + d + 2) % 2;
+      savePref({ leftPage: leftPage });
       syncCardPages();
     });
     bindCardSwipe(els.rightCard, function (d) {
       rightPage = (rightPage + d + 3) % 3;
+      savePref({ rightPage: rightPage });
       syncCardPages();
     });
 

@@ -112,6 +112,11 @@ object AppConfigDefaults {
         else -> CENTER_VIEW_TRACK
     }
 
+    fun isValidHudId(raw: String?): Boolean {
+        val clean = raw?.trim()?.lowercase().orEmpty()
+        return HUD_ID_REGEX.matches(clean)
+    }
+
     fun normalizeHudId(raw: String?): String {
         val clean = raw?.trim()?.lowercase().orEmpty()
         return if (HUD_ID_REGEX.matches(clean)) clean else DEFAULT_HUD_ID
@@ -520,6 +525,63 @@ data class UserProfile(
             warmupKph = if ("warmupKph" in patch) patch.dbl("warmupKph", workout.warmupKph) else workout.warmupKph,
             cooldownMin = if ("cooldownMin" in patch) patch.int("cooldownMin", workout.cooldownMin) else workout.cooldownMin,
         )
+        val hudPrefsPatch = patch["hudPrefs"] as? Map<*, *>
+        val nextExtensions: Map<String, Any?> = if (hudPrefsPatch != null) {
+            val extOut = LinkedHashMap(extensions)
+            val existingHudPrefs = extOut["hudPrefs"] as? Map<*, *>
+            val mergedAll = LinkedHashMap<String, Any?>()
+            if (existingHudPrefs != null) {
+                for ((ek, ev) in existingHudPrefs) {
+                    val ekStr = ek as? String ?: continue
+                    if (ev is Map<*, *>) {
+                        val copySub = LinkedHashMap<String, Any?>()
+                        for ((sk, sv) in ev) {
+                            if (sk is String) copySub[sk] = sv
+                        }
+                        if (copySub.isNotEmpty()) mergedAll[ekStr] = copySub
+                    }
+                }
+            }
+            val keyRe = Regex("^[a-zA-Z0-9_-]{1,32}$")
+            for ((rawHudId, rawSub) in hudPrefsPatch) {
+                val hudKey = (rawHudId as? String)?.trim()?.lowercase().orEmpty()
+                if (!AppConfigDefaults.isValidHudId(hudKey)) continue
+                val subPatch = rawSub as? Map<*, *> ?: continue
+                if (hudKey !in mergedAll && mergedAll.size >= 16) continue
+                @Suppress("UNCHECKED_CAST")
+                val targetSub = (mergedAll[hudKey] as? LinkedHashMap<String, Any?>) ?: LinkedHashMap()
+                for ((rk, rv) in subPatch) {
+                    val k = (rk as? String)?.trim().orEmpty()
+                    if (!keyRe.matches(k)) continue
+                    if (rv == null) {
+                        targetSub.remove(k)
+                        continue
+                    }
+                    if (k !in targetSub && targetSub.size >= 16) continue
+                    val cleanVal: Any? = when (rv) {
+                        is Boolean -> rv
+                        is Int -> rv
+                        is Long -> if (rv in Int.MIN_VALUE..Int.MAX_VALUE) rv.toInt() else rv
+                        is Number -> {
+                            val d = rv.toDouble()
+                            if (!d.isFinite()) null
+                            else if (d == d.toInt().toDouble()) d.toInt()
+                            else d
+                        }
+                        is String -> rv.trim().take(32)
+                        else -> null
+                    }
+                    if (cleanVal != null) targetSub[k] = cleanVal
+                }
+                if (targetSub.isNotEmpty()) mergedAll[hudKey] = targetSub
+                else mergedAll.remove(hudKey)
+            }
+            if (mergedAll.isNotEmpty()) extOut["hudPrefs"] = mergedAll
+            else extOut.remove("hudPrefs")
+            extOut
+        } else {
+            extensions
+        }
         return copy(
             name = if ("name" in patch) patch.str("name", name) else name,
             color = if ("color" in patch) patch.str("color", color) else color,
@@ -531,6 +593,7 @@ data class UserProfile(
             centerView = if ("centerView" in patch) patch.str("centerView", centerView) else centerView,
             hr = nextHr,
             workout = nextWorkout,
+            extensions = nextExtensions,
         ).normalized()
     }
 

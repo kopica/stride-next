@@ -115,4 +115,63 @@ class UserProfilePatchTest {
         assertEquals("PERCENT_MAX", invalid.hr.zoneConfig.calculationMethod)
         assertTrue(invalid.hr.zoneConfig.manualBoundsBpm.isEmpty())
     }
+
+    @Test
+    fun hudPrefsPatchMergesPerHudAndRoundTrips() {
+        val step1 = baseProfile().applyPatch(
+            mapOf(
+                "hudPrefs" to mapOf(
+                    "studio" to mapOf(
+                        "hrRange" to "all",
+                        "leftPage" to 1,
+                        "rightPage" to 2,
+                        "hcTimeMode" to "session",
+                    )
+                )
+            )
+        )
+        val step2 = step1.applyPatch(
+            mapOf(
+                "hudPrefs" to mapOf(
+                    "studio" to mapOf("spRange" to "30m"),
+                    "track" to mapOf("hcRange" to "30m"),
+                )
+            )
+        )
+        val json = JsonCodec.stringify(step2.toMap())
+        val parsed = JsonCodec.parseObject(json)!!
+        val restored = UserProfile.fromMap(parsed, emptySet())!!
+
+        val hudPrefs = restored.extensions["hudPrefs"] as Map<*, *>
+        val studio = hudPrefs["studio"] as Map<*, *>
+        val track = hudPrefs["track"] as Map<*, *>
+        assertEquals("all", studio["hrRange"])
+        assertEquals("30m", studio["spRange"])
+        assertEquals(1, (studio["leftPage"] as Number).toInt())
+        assertEquals(2, (studio["rightPage"] as Number).toInt())
+        assertEquals("session", studio["hcTimeMode"])
+        assertEquals("30m", track["hcRange"])
+    }
+
+    @Test
+    fun hudPrefsPatchSanitizesInvalidEntries() {
+        val patched = baseProfile().applyPatch(
+            mapOf(
+                "hudPrefs" to mapOf(
+                    "BAD HUD!!" to mapOf("hrRange" to "all"),
+                    "studio" to mapOf(
+                        "hrRange" to "  all  ",
+                        "nested" to mapOf("a" to 1),
+                        "bad key!" to "ignored",
+                    ),
+                )
+            )
+        )
+        val hudPrefs = patched.extensions["hudPrefs"] as Map<*, *>
+        assertTrue("BAD HUD!!" !in hudPrefs)
+        val studio = hudPrefs["studio"] as Map<*, *>
+        assertEquals("all", studio["hrRange"])
+        assertTrue("nested" !in studio)
+        assertTrue("bad key!" !in studio)
+    }
 }
