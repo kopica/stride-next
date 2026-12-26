@@ -161,6 +161,7 @@ See [ROADMAP.md](ROADMAP.md) (English & Français) for planned features—includ
 
 ## Credits & License
 
+- Built with **[Google Antigravity](https://antigravity.google)** (AI coding assistant).
 - Derived from **[STRIDE](https://github.com/keranm/strideApp)** by The Idea Works (`Copyright 2026 The Idea Works — https://theidea.works`), licensed under the **Apache License, Version 2.0**.
 - See [LICENSE](LICENSE) and [NOTICE](NOTICE) for full license terms, attribution, and clean-room disclaimers.
 - See [SAFETY.md](SAFETY.md) for physical safety guidance.
