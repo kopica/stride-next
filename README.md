@@ -18,6 +18,9 @@ STRIDE Next replaces the stock iFit experience with a fast, distraction-free wor
 ![STRIDE Next — Studio HUD (HR Zones & Session Stats)](docs/screenshots/studio-zones-stats.png)
 *Studio HUD — Active HR Zone pills with long-press target zone lock (left) paired with estimated Power (Watts), Avg/Max session statistics, and cumulative time-in-zones breakdown (right).*
 
+![STRIDE Next — Profile Hub & Weekly Workouts](docs/screenshots/profile-hub.png)
+*Personal Profile Hub — Per-user greeting, one-tap Start Workout, weekly activity rings and recent sessions summary, and live Bluetooth HR strap status.*
+
 ---
 
 ## Key Features
