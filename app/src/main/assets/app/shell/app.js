@@ -198,6 +198,9 @@
     }
     if (usbState && usbState !== appState.usbState) {
       appState.usbState = usbState;
+      if (global.STRIDE_HUD_COMMON && global.STRIDE_HUD_COMMON.onUsbState) {
+        global.STRIDE_HUD_COMMON.onUsbState(usbState);
+      }
       if (currentScreen === 'home') STRIDE_HOME.updateUsb(usbState);
       if (currentScreen === 'hub') STRIDE_HUB.updateUsb(usbState);
     }

@@ -76,6 +76,9 @@ class FakeTreadmillBox(
     var lastExternalBpm: Int = -1
     var endedWithCooldownMs: Long = -1L
     var startCalls: Int = 0
+    val stepSpeedCalls = mutableListOf<Double>()
+    val setSpeedCalls = mutableListOf<Double>()
+    val setFanCalls = mutableListOf<Int>()
 
     override fun currentState(): EngineState = state
     override fun usbState(): UsbLinkState = UsbLinkState.CONNECTED
@@ -93,12 +96,19 @@ class FakeTreadmillBox(
     override fun endWorkout() { endedWithCooldownMs = lastCooldownMs; state = state.copy(session = EngineSession.SUMMARY) }
     override fun endWorkout(cooldownMs: Long) { endedWithCooldownMs = cooldownMs; state = state.copy(session = EngineSession.SUMMARY) }
     override fun home() { state = state.copy(session = EngineSession.WELCOME) }
-    override fun stepSpeed(deltaKph: Double) {}
-    override fun setSpeed(kph: Double) {}
+    override fun stepSpeed(deltaKph: Double) { stepSpeedCalls += deltaKph }
+    override fun setSpeed(kph: Double) {
+        setSpeedCalls += kph
+        state = state.copy(targetSpeedKph = kph, speedKph = kph)
+    }
     override fun setResumeSpeed(kph: Double) {}
     override fun stepIncline(deltaPct: Double) {}
     override fun cycleFan() {}
-    override fun setFan(level: Int) {}
+    override fun setFan(level: Int) {
+        val clamped = level.coerceIn(0, 4)
+        setFanCalls += clamped
+        state = state.copy(fanLevel = clamped)
+    }
     override fun ackSafetyKey() {}
     override fun wakeState(): String = "awake"
     override fun wakeBoard() {}

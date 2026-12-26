@@ -167,4 +167,61 @@ class AppBridgeTest {
         assertFalse(JsonCodec.parseObject(bridge.createProfile(null, null))!!.bool("ok"))
         assertFalse(JsonCodec.parseObject(bridge.saveProfileJson(null, null))!!.bool("ok"))
     }
+
+    @Test
+    fun speedAppliesFineStepsViaSetSpeedInMetricAndImperial() {
+        val (bridge, box, _) = newFixture()
+        val aliceId = JsonCodec.parseObject(bridge.createProfile("Alice", ""))!!.obj("profile")!!.str("id")
+        bridge.selectProfile(aliceId)
+        bridge.startWorkout()
+        box.state = box.state.copy(
+            speedKph = 4.99,
+            targetSpeedKph = 4.99,
+            minKph = 1.6,
+            maxKph = 19.31,
+        )
+
+        // Metric fine steps (0.1 km/h) and coarse step (0.5 km/h)
+        bridge.speed(0.1)
+        assertEquals(5.1, box.setSpeedCalls.last(), 1e-6)
+        bridge.speed(0.1)
+        assertEquals(5.2, box.setSpeedCalls.last(), 1e-6)
+        bridge.speed(-0.1)
+        assertEquals(5.1, box.setSpeedCalls.last(), 1e-6)
+        bridge.speed(0.5)
+        assertEquals(5.6, box.setSpeedCalls.last(), 1e-6)
+        assertTrue(box.stepSpeedCalls.isEmpty())
+
+        // Clamped to hardware [minKph..maxKph]
+        box.state = box.state.copy(targetSpeedKph = 1.65, speedKph = 1.65)
+        bridge.speed(-0.5)
+        assertEquals(1.6, box.setSpeedCalls.last(), 1e-6)
+
+        // Imperial fine step (0.1 mph = 0.1609344 km/h)
+        bridge.saveProfileJson(aliceId, """{"unitSystem":"imperial"}""")
+        box.state = box.state.copy(targetSpeedKph = 4.828032, speedKph = 4.828032) // 3.0 mph
+        bridge.speed(0.1 * 1.609344)
+        assertEquals(4.99, box.setSpeedCalls.last(), 1e-6) // 3.1 mph = 4.9889 -> 4.99 km/h
+
+        // During awaitingStart countdown, delegates back to box.stepSpeed
+        box.state = box.state.copy(awaitingStart = true)
+        bridge.speed(0.1)
+        assertEquals(listOf(0.1), box.stepSpeedCalls)
+    }
+
+    @Test
+    fun fanCyclesCleanlyBetweenOffAndHighWithoutDeadLevel4() {
+        val (bridge, box, _) = newFixture()
+        box.state = box.state.copy(fanLevel = 0)
+        bridge.fan()
+        bridge.fan()
+        bridge.fan()
+        bridge.fan()
+        assertEquals(listOf(1, 2, 3, 0), box.setFanCalls)
+
+        // If board reports level 4, reset cleanly to 0 rather than getting stuck on "HIGH"
+        box.state = box.state.copy(fanLevel = 4)
+        bridge.fan()
+        assertEquals(listOf(1, 2, 3, 0, 0), box.setFanCalls)
+    }
 }

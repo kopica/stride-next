@@ -12,6 +12,7 @@ import dev.stride.next.data.UserProfile
 import dev.stride.next.data.WorkoutSession
 import dev.stride.next.session.SessionCoordinator
 import java.util.Locale
+import kotlin.math.round
 
 /**
  * Host callbacks implemented by [dev.stride.next.MainActivity] (or a fake in JVM tests)
@@ -263,11 +264,43 @@ class AppBridge(
     }
 
     @JavascriptInterface fun home() = box.home()
-    @JavascriptInterface fun speed(delta: Double) = box.stepSpeed(delta)
+
+    @JavascriptInterface
+    fun speed(delta: Double) {
+        if (!delta.isFinite() || delta == 0.0) return
+        val s = box.currentState()
+        val moving = s.mode == "warmup" || s.mode == "running" || s.mode == "cooldown"
+        if (s.awaitingStart || s.dmk || !moving) {
+            box.stepSpeed(delta)
+            return
+        }
+        val minKph = s.minKph.takeIf { it.isFinite() && it > 0.0 } ?: 1.6
+        val maxKph = s.maxKph.takeIf { it.isFinite() && it >= minKph } ?: 16.0
+        val base = when {
+            s.targetSpeedKph > 0.0 -> s.targetSpeedKph
+            s.speedKph > 0.0 -> s.speedKph
+            else -> minKph
+        }
+        val imperial = coordinator.activeProfile()?.unitSystem == AppConfigDefaults.UNIT_IMPERIAL
+        val rawNext = if (imperial) {
+            val targetMph = round(((base + delta) / KM_PER_MI) * 10.0) / 10.0
+            targetMph * KM_PER_MI
+        } else {
+            round((base + delta) * 10.0) / 10.0
+        }
+        val clamped = rawNext.coerceIn(minKph, maxKph)
+        val rounded = round(clamped * 100.0) / 100.0
+        box.setSpeed(rounded.coerceIn(minKph, maxKph))
+    }
+
     @JavascriptInterface fun setSpeed(kph: Double) = box.setSpeed(kph)
     @JavascriptInterface fun setResumeSpeed(kph: Double) = box.setResumeSpeed(kph)
     @JavascriptInterface fun incline(delta: Double) = box.stepIncline(delta)
-    @JavascriptInterface fun fan() = box.cycleFan()
+    @JavascriptInterface
+    fun fan() {
+        val cur = box.currentState().fanLevel
+        box.setFan(if (cur in 0..2) cur + 1 else 0)
+    }
     @JavascriptInterface fun ackDmk() = box.ackSafetyKey()
     @JavascriptInterface fun wakeState(): String = box.wakeState()
     @JavascriptInterface fun wakeBoard() = box.wakeBoard()
@@ -319,5 +352,9 @@ class AppBridge(
         meta["engineHash"] = box.engineHash
         meta["activeProfileId"] = coordinator.activeProfileId()
         return JsonCodec.stringify(meta)
+    }
+
+    private companion object {
+        private const val KM_PER_MI = 1.609344
     }
 }

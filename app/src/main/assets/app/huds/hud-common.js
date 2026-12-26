@@ -175,11 +175,29 @@
     return fallback || 0;
   }
 
+  var countdownIsResume = false;
+
   /** Normalizes `EngineState.toJson()` (and simulator payloads) into one clean shape. */
   function normalize(raw) {
     var s = raw || {};
     var mode = s.mode || 'welcome';
     var rawResume = num(s.resumeKph, null, 0);
+    var elapsedSec = num(s.elapsed, s.elapsedSec, 0);
+    var ramping = s.ramping || '';
+    var awaitingStart = !!s.awaitingStart;
+
+    if (mode === 'paused') {
+      countdownIsResume = true;
+    } else if (mode === 'welcome' || mode === 'summary' || mode === 'warmup') {
+      countdownIsResume = false;
+    } else if (awaitingStart) {
+      if (isResumingRamp(ramping) || (mode === 'running' && elapsedSec > 0 && ramping !== 'warmup')) {
+        countdownIsResume = true;
+      }
+    } else if (mode === 'running') {
+      countdownIsResume = false;
+    }
+
     return {
       mode: mode,
       isMoving: mode === 'warmup' || mode === 'running' || mode === 'cooldown',
@@ -190,14 +208,15 @@
       inclinePct: num(s.incline, s.actualInclinePct, 0),
       targetInclinePct: num(s.targetIncline, s.targetInclinePct, 0),
       distanceM: num(s.distance, s.distanceM, 0),
-      elapsedSec: num(s.elapsed, s.elapsedSec, 0),
+      elapsedSec: elapsedSec,
       caloriesKcal: num(s.calories, s.caloriesKcal, 0),
       pulseBpm: Math.round(num(s.pulse, s.pulseBpm, 0)),
       fanLevel: Math.round(num(s.fan, s.fanLevel, 0)),
       dmk: !!s.dmk,
-      ramping: s.ramping || '',
+      ramping: ramping,
+      isResuming: !!(isResumingRamp(ramping) || (awaitingStart && countdownIsResume)),
       phaseLeftSec: num(s.phaseLeft, s.phaseLeftSec, 0),
-      awaitingStart: !!s.awaitingStart,
+      awaitingStart: awaitingStart,
       startInSec: Math.round(num(s.startIn, s.startInSec, 0)),
       resumeKph: rawResume > 0 ? rawResume : num(s.selectedSpeed, s.selectedSpeedKph, 3.0),
       avgSpeedKph: num(s.avgSpeed, s.avgSpeedKph, 0),
@@ -225,7 +244,7 @@
 
   function modeBadge(s) {
     if (s.awaitingStart) {
-      return { text: isResumingRamp(s.ramping) ? t('mode_resuming') : t('phase_starting'), cls: '' };
+      return { text: (s.isResuming || isResumingRamp(s.ramping)) ? t('mode_resuming') : t('phase_starting'), cls: '' };
     }
     if (s.mode === 'warmup') return { text: t('mode_warmup'), cls: '' };
     if (s.mode === 'cooldown') return { text: t('mode_cooldown'), cls: 'cooldown' };
@@ -769,7 +788,7 @@
         limits = readBoardLimits(false, s.boardOk);
 
         if (s.awaitingStart && s.startInSec > 0) {
-          setText(cdTitleEl, isResumingRamp(s.ramping) ? t('phase_resuming') : t('phase_starting'));
+          setText(cdTitleEl, (s.isResuming || isResumingRamp(s.ramping)) ? t('phase_resuming') : t('phase_starting'));
           setText(cdNumEl, String(s.startInSec));
           toggleClass(cdOv, 'open', true);
         } else {
@@ -804,16 +823,31 @@
   }
 
   var BOARD_LIMITS_TTL_MS = 8000;
+  var FAST_LIMITS_WINDOW_MS = 3000;
+  var FAST_LIMITS_TTL_MS = 500;
   var cachedBoardLimits = null;
   var cachedBoardLimitsAt = 0;
   var lastLimitsBoardOk = false;
+  var fastLimitsUntil = 0;
+  var lastLimitsUsbState = '';
 
-  /** Reads hardware limits from the bridge with a short cache and instant refresh on boardOk rising edge. */
+  function onUsbState(usbState) {
+    if (!usbState || usbState === lastLimitsUsbState) return;
+    lastLimitsUsbState = usbState;
+    if (usbState === 'CONNECTED') {
+      cachedBoardLimitsAt = 0;
+      lastLimitsBoardOk = false;
+      fastLimitsUntil = Date.now() + FAST_LIMITS_WINDOW_MS;
+    }
+  }
+
+  /** Reads hardware limits from the bridge with a short cache and instant refresh on USB/boardOk rising edge. */
   function readBoardLimits(force, boardOk) {
     var now = Date.now();
     var becameOk = (boardOk === true && !lastLimitsBoardOk);
     if (boardOk !== undefined) lastLimitsBoardOk = !!boardOk;
-    if (!cachedBoardLimits || force || becameOk || (now - cachedBoardLimitsAt >= BOARD_LIMITS_TTL_MS)) {
+    var ttl = (now < fastLimitsUntil) ? FAST_LIMITS_TTL_MS : BOARD_LIMITS_TTL_MS;
+    if (!cachedBoardLimits || force || becameOk || (now - cachedBoardLimitsAt >= ttl)) {
       var raw = (global.STRIDE_BRIDGE && global.STRIDE_BRIDGE.boardLimits)
         ? (global.STRIDE_BRIDGE.boardLimits() || {})
         : {};
@@ -891,6 +925,7 @@
     smoothHrSeries: smoothHrSeries,
     buildTrendPath: buildTrendPath,
     attachOverlays: attachOverlays,
+    onUsbState: onUsbState,
     readBoardLimits: readBoardLimits,
     buildSpeedPresets: buildSpeedPresets,
     highlightPreset: highlightPreset

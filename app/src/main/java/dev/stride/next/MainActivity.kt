@@ -89,12 +89,32 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         if (!intent?.getStringExtra("lab").isNullOrBlank() && sleepStage > 0) {
-            bridgeHost.dimScreen(false)
-            if (::web.isInitialized) {
-                web.evaluateJavascript("window.STRIDE_OVERLAYS && window.STRIDE_OVERLAYS.wakeFromSleep(true)", null)
-            }
+            wakeScreenOnUi(notifyJsWake = true, noSuppress = true, reason = "lab intent")
         }
         labSupport.onNewIntent(intent, if (::web.isInitialized) web else null)
+    }
+
+    private fun wakeScreenOnUi(notifyJsWake: Boolean, noSuppress: Boolean, reason: String) {
+        mainHandler.removeCallbacks(deepSleepRunnable)
+        val was = sleepStage
+        sleepStage = 0
+        setWindowBrightness(repo.global().brightnessFloat())
+        if (::web.isInitialized) {
+            if (notifyJsWake) {
+                web.evaluateJavascript(
+                    "window.STRIDE_OVERLAYS && window.STRIDE_OVERLAYS.wakeFromSleep(true,$noSuppress)",
+                    null,
+                )
+            } else if (was == 2) {
+                web.evaluateJavascript(
+                    "window.STRIDE_OVERLAYS && window.STRIDE_OVERLAYS.setDeepSleep(false)",
+                    null,
+                )
+            }
+        }
+        if (was > 0) {
+            Log.i(TAG, "sleep: awake ($reason, from stage $was)")
+        }
     }
 
     private fun setWindowBrightness(brightness: Float) {
@@ -112,7 +132,10 @@ class MainActivity : Activity() {
                 mainHandler.removeCallbacks(deepSleepRunnable)
                 if (on) {
                     val st = box.currentState()
-                    if (st.hasActiveSession || st.dmk) return@runOnUiThread
+                    if (st.hasActiveSession || st.dmk) {
+                        wakeScreenOnUi(notifyJsWake = true, noSuppress = true, reason = "dim rejected: active/dmk")
+                        return@runOnUiThread
+                    }
                     if (sleepStage == 0) {
                         sleepStage = 1
                         setWindowBrightness(0.02f)
@@ -122,13 +145,7 @@ class MainActivity : Activity() {
                         mainHandler.postDelayed(deepSleepRunnable, DEEP_SLEEP_AFTER_DIM_MS)
                     }
                 } else {
-                    val was = sleepStage
-                    sleepStage = 0
-                    setWindowBrightness(repo.global().brightnessFloat())
-                    if (was == 2 && ::web.isInitialized) {
-                        web.evaluateJavascript("window.STRIDE_OVERLAYS && window.STRIDE_OVERLAYS.setDeepSleep(false)", null)
-                    }
-                    if (was > 0) Log.i(TAG, "sleep: awake (from stage $was)")
+                    wakeScreenOnUi(notifyJsWake = false, noSuppress = false, reason = "js dim(false)")
                 }
             }
         }
@@ -287,12 +304,11 @@ class MainActivity : Activity() {
         if (isFinishing || isDestroyed || !::web.isInitialized) return
         if (sleepStage > 0 && (state.hasActiveSession || state.dmk)) {
             // Physical START or DMK safety key immediately wakes the console from sleep
-            mainHandler.removeCallbacks(deepSleepRunnable)
-            val was = sleepStage
-            sleepStage = 0
-            setWindowBrightness(repo.global().brightnessFloat())
-            web.evaluateJavascript("window.STRIDE_OVERLAYS && window.STRIDE_OVERLAYS.wakeFromSleep(true)", null)
-            Log.i(TAG, "sleep: woken by hardware event from stage $was (dmk=${state.dmk}, mode=${state.mode})")
+            wakeScreenOnUi(
+                notifyJsWake = true,
+                noSuppress = true,
+                reason = "hardware event dmk=${state.dmk} mode=${state.mode}",
+            )
         } else if (sleepStage == 2) {
             // Pause 5 Hz idle WebView repaints during Stage 2 deep sleep
             return

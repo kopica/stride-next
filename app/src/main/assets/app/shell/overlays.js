@@ -27,6 +27,9 @@
 
   function t(k, vars) { return global.STRIDE_I18N.t(k, vars); }
   function esc(s) { return global.STRIDE_I18N.esc(s); }
+  function isActiveWorkoutState(state) {
+    return !!(state && (state.mode === 'warmup' || state.mode === 'running' || state.mode === 'paused' || state.mode === 'cooldown'));
+  }
 
   function ensureDom() {
     if (dmkEl) return;
@@ -87,7 +90,7 @@
       }
       return;
     }
-    if (sleeping) wakeFromSleep(true);
+    if (sleeping) wakeFromSleep(true, true);
     if (global.STRIDE_TOUCH && global.STRIDE_TOUCH.stopAllSteppers) {
       global.STRIDE_TOUCH.stopAllSteppers();
     }
@@ -142,6 +145,7 @@
 
   function enterSleep() {
     if (sleeping) return;
+    if (lastEngine && (isActiveWorkoutState(lastEngine) || lastEngine.dmk)) return;
     ensureDom();
     // Close any open modals/dialogs cleanly before dimming the screen
     closeConfirm();
@@ -159,12 +163,12 @@
     sleepEl.classList.add('open');
   }
 
-  function wakeFromSleep(skipBoardCheck) {
+  function wakeFromSleep(skipBoardCheck, noSuppress) {
     if (!sleeping) return;
     sleeping = false;
     deepSleeping = false;
     lastActivityMs = nowMs();
-    STRIDE_TOUCH.suppress(500);
+    if (!noSuppress) STRIDE_TOUCH.suppress(500);
     STRIDE_BRIDGE.dim(false);
     setDeepSleep(false);
     if (sleepEl) sleepEl.classList.remove('open');
@@ -252,8 +256,7 @@
       var g = (global.STRIDE_APP && global.STRIDE_APP.getGlobal) ? global.STRIDE_APP.getGlobal() : {};
       var mins = Number(g.sleepMin);
       if (!mins || mins <= 0) return;
-      var activeMode = lastEngine && (lastEngine.mode === 'warmup' || lastEngine.mode === 'running' || lastEngine.mode === 'paused' || lastEngine.mode === 'cooldown');
-      if ((lastEngine && (activeMode || lastEngine.dmk)) ||
+      if ((lastEngine && (isActiveWorkoutState(lastEngine) || lastEngine.dmk)) ||
           (global.STRIDE_LAB && global.STRIDE_LAB.active && global.STRIDE_LAB.active())) {
         // Keep idle timer fresh during console-controlled workouts, DMK, or lab runs
         // so the Summary screen never sleeps immediately upon workout completion.
@@ -293,6 +296,9 @@
 
   function onEngineState(state) {
     lastEngine = state;
+    if (sleeping && (isActiveWorkoutState(state) || (state && state.dmk))) {
+      wakeFromSleep(true, true);
+    }
     renderDmk(state);
     startSleepMonitor();
   }

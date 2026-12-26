@@ -676,7 +676,25 @@
       countdownUntil = 0; phaseEnd = 0;
       emitEngine();
     },
-    speed: function (d) { mockStride.setSpeed(eng.selectedSpeedKph + Number(d || 0)); },
+    speed: function (d) {
+      var delta = Number(d);
+      if (!isFinite(delta) || delta === 0) return;
+      var moving = eng.mode === 'warmup' || eng.mode === 'running' || eng.mode === 'cooldown';
+      var base = eng.targetSpeedKph > 0 ? eng.targetSpeedKph : (eng.speedKph > 0 ? eng.speedKph : (eng.selectedSpeedKph > 0 ? eng.selectedSpeedKph : eng.minKph));
+      if (eng.awaitingStart || eng.dmk || !moving) {
+        mockStride.setSpeed(eng.selectedSpeedKph + delta);
+        return;
+      }
+      var p = activeProfile();
+      var imperial = !!(p && p.unitSystem === 'imperial');
+      var kmPerMi = 1.609344;
+      var rawNext = imperial
+        ? (Math.round(((base + delta) / kmPerMi) * 10) / 10) * kmPerMi
+        : Math.round((base + delta) * 10) / 10;
+      var clamped = clamp(rawNext, eng.minKph, eng.maxKph);
+      var rounded = clamp(Math.round(clamped * 100) / 100, eng.minKph, eng.maxKph);
+      mockStride.setSpeed(rounded);
+    },
     setSpeed: function (k) {
       var v = clamp(Number(k) || eng.minKph, eng.minKph, eng.maxKph);
       eng.selectedSpeedKph = v; eng.targetSpeedKph = v;
