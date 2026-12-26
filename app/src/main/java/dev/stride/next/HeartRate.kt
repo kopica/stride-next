@@ -21,6 +21,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import dev.stride.next.diag.AppLog
 import dev.stride.next.session.HeartRateController
 import dev.stride.next.session.HeartRateDevice
 import java.util.UUID
@@ -117,6 +118,7 @@ class HeartRate(
             if (intent.action != BluetoothAdapter.ACTION_STATE_CHANGED) return
             when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
                 BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
+                    AppLog.w("BLE", "Bluetooth adapter turned OFF (wanted=$wanted, wasConnected=$connected)")
                     val notifyZero: Boolean
                     synchronized(bleLock) {
                         cancelRunnable(retryRunnable)
@@ -135,6 +137,7 @@ class HeartRate(
                     if (notifyZero) onBpmChanged?.invoke("", 0)
                 }
                 BluetoothAdapter.STATE_ON -> {
+                    AppLog.i("BLE", "Bluetooth adapter turned ON (wanted=$wanted)")
                     synchronized(bleLock) {
                         if (wanted.isNotBlank() && gatt == null && !seeking && !scanning && retryRunnable == null) {
                             retryCount = 0
@@ -197,8 +200,10 @@ class HeartRate(
                 .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
             try {
                 scanner.startScan(emptyList(), settings, scanCallback)
+                AppLog.i("BLE", "scan started (bondedSeed=${seen.size}, wanted=$wanted)")
             } catch (e: Exception) {
                 Log.w(TAG, "hr: startScan failed (${e.message})")
+                AppLog.w("BLE", "startScan failed: ${e.message}")
                 scanning = false
                 resumeSeekIfNeededLocked()
                 return
@@ -224,6 +229,7 @@ class HeartRate(
             try {
                 adapter?.bluetoothLeScanner?.stopScan(scanCallback)
             } catch (_: Exception) {}
+            AppLog.i("BLE", "scan stopped (found=${seen.size}, resumeSeek=$resumeSeek)")
         }
         if (resumeSeek) resumeSeekIfNeededLocked()
     }
@@ -254,6 +260,7 @@ class HeartRate(
 
         override fun onScanFailed(code: Int) {
             Log.w(TAG, "hr: scan failed ($code)")
+            AppLog.w("BLE", "scan failed (code=$code)")
             synchronized(bleLock) {
                 cancelRunnable(scanTimeoutRunnable)
                 scanTimeoutRunnable = null
@@ -322,6 +329,7 @@ class HeartRate(
         val bonded = findBonded(address)
         if (bonded != null) {
             Log.i(TAG, "hr: bonded device $address -> opening autoConnect directly")
+            AppLog.i("BLE", "bonded $address (${bonded.name.orEmpty()}) -> autoConnect=true")
             openLocked(bonded, autoConnect = true)
             return
         }
@@ -342,6 +350,7 @@ class HeartRate(
         }
         seeking = true
         Log.i(TAG, "hr: looking for $address")
+        AppLog.i("BLE", "seeking $address (3s scan)")
 
         cancelRunnable(seekTimeoutRunnable)
         val r = Runnable {
@@ -380,6 +389,7 @@ class HeartRate(
 
         override fun onScanFailed(code: Int) {
             Log.w(TAG, "hr: seek scan failed ($code)")
+            AppLog.w("BLE", "seek scan failed (code=$code)")
             synchronized(bleLock) {
                 cancelRunnable(seekTimeoutRunnable)
                 seekTimeoutRunnable = null
@@ -393,11 +403,13 @@ class HeartRate(
         if (dev == null || wanted.isBlank()) return
         closeGattLocked()
         Log.i(TAG, "hr: open ${dev.address} (autoConnect=$autoConnect)")
+        AppLog.i("BLE", "open ${dev.address} (autoConnect=$autoConnect)")
         subscribeRetries = 0
         val newGatt = try {
             dev.connectGatt(appContext, autoConnect, callback, BluetoothDevice.TRANSPORT_LE)
         } catch (e: Exception) {
             Log.w(TAG, "hr: connectGatt failed (${e.message})")
+            AppLog.w("BLE", "connectGatt failed for ${dev.address}: ${e.message}")
             null
         }
         gatt = newGatt
@@ -419,6 +431,7 @@ class HeartRate(
             synchronized(bleLock) {
                 if (g !== gatt || wanted.isBlank() || connected) return@Runnable
                 Log.w(TAG, "hr: handshake timed out for ${g.device?.address}, reconnecting")
+                AppLog.w("BLE", "handshake timeout for ${g.device?.address}, reconnecting")
                 notifyZero = lastBpm > 0
                 failAndReconnectLocked(g)
             }
@@ -434,6 +447,7 @@ class HeartRate(
             synchronized(bleLock) {
                 if (g !== gatt || wanted.isBlank() || connected) return@Runnable
                 Log.i(TAG, "hr: background connection timed out, retrying")
+                AppLog.i("BLE", "background autoConnect timed out for $wanted, retrying")
                 closeGattLocked()
                 seekLocked()
             }
@@ -547,7 +561,9 @@ class HeartRate(
                     return
                 }
                 val linkUp = newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS
-                Log.i(TAG, "hr: ${if (linkUp) "link up" else "disconnected"} ${g.device?.address} (state=$newState, status=$status)")
+                val stateMsg = "${if (linkUp) "link up" else "disconnected"} ${g.device?.address} (state=$newState, status=$status)"
+                Log.i(TAG, "hr: $stateMsg")
+                if (linkUp) AppLog.i("BLE", stateMsg) else AppLog.w("BLE", stateMsg)
                 if (linkUp) {
                     subscribeRetries = 0
                     armHandshakeWatchdogLocked(g)
@@ -572,15 +588,18 @@ class HeartRate(
                 if (g !== gatt) return
                 if (status != BluetoothGatt.GATT_SUCCESS) {
                     Log.w(TAG, "hr: onServicesDiscovered failed status=$status for ${g.device?.address}")
+                    AppLog.w("BLE", "onServicesDiscovered failed status=$status for ${g.device?.address}")
                     notifyZero = retrySubscribeOrReconnectLocked(g)
                     return@synchronized
                 }
                 val uuids = g.services.map { it.uuid.toString().substring(0, 8) }
                 val hrSvc = g.getService(SERVICE)
                 Log.i(TAG, "hr: services for ${g.device?.address} (${uuids.size}): $uuids | has0x180D=${hrSvc != null}")
+                AppLog.i("BLE", "services ${g.device?.address} (${uuids.size}) has0x180D=${hrSvc != null}")
                 val ch = hrSvc?.getCharacteristic(MEASUREMENT)
                 if (ch == null) {
                     Log.w(TAG, "hr: NO 0x180D/0x2A37 heart rate characteristic on ${g.device?.address}")
+                    AppLog.w("BLE", "NO 0x180D/0x2A37 characteristic on ${g.device?.address}")
                     notifyZero = retrySubscribeOrReconnectLocked(g)
                     return@synchronized
                 }
@@ -624,11 +643,13 @@ class HeartRate(
                 if (g !== gatt || d.uuid != CCCD) return
                 if (status != BluetoothGatt.GATT_SUCCESS) {
                     Log.w(TAG, "hr: CCCD write failed status=$status on ${g.device?.address}")
+                    AppLog.w("BLE", "CCCD write failed status=$status on ${g.device?.address}")
                     notifyZero = retrySubscribeOrReconnectLocked(g)
                     return@synchronized
                 }
                 markConnectedLocked()
                 Log.i(TAG, "hr: connected & subscribed 0x2A37 on ${g.device?.address}")
+                AppLog.i("BLE", "connected & subscribed 0x2A37 on ${g.device?.address}")
                 val ch = g.getService(BATTERY_SERVICE)?.getCharacteristic(BATTERY_LEVEL) ?: return
                 try { g.readCharacteristic(ch) } catch (_: Exception) {}
             }
@@ -694,7 +715,10 @@ class HeartRate(
             if (!connected) {
                 markConnectedLocked()
             }
-            if (lastBpm == 0) Log.i(TAG, "hr: reading $bpm bpm")
+            if (lastBpm == 0) {
+                Log.i(TAG, "hr: reading $bpm bpm")
+                AppLog.i("BLE", "first HR reading ${bpm} bpm from ${g.device?.address}")
+            }
             lastAt = SystemClock.elapsedRealtime()
             lastBpm = bpm
             sourceAddr = g.device?.address.orEmpty()

@@ -292,6 +292,14 @@
     kb_shift: 'MAJ',
     kb_delete: 'EFFACER',
     kb_space: 'espace',
-    kb_done: 'OK'
+    kb_done: 'OK',
+
+    // --- Developer Logs Viewer ---
+    dev_logs_group: 'Journaux persist\u00e9s (2,5 Mo max)',
+    dev_logs_filter: 'Filtre',
+    dev_logs_all: 'Tout',
+    dev_logs_err: 'Erreurs',
+    dev_logs_refresh: 'Actualiser',
+    dev_logs_empty: 'Aucune entr\u00e9e pour ce filtre.'
   };
 })(window);

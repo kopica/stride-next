@@ -678,6 +678,12 @@
         minGrade: eng.minGrade, maxGrade: eng.maxGrade,
         coreHash: 'browser-sim', engineHash: 'browser-sim', activeProfileId: activeId
       });
+    },
+    recentLogsJson: function () {
+      return JSON.stringify({
+        path: '/mock/logs',
+        lines: ['[sim] Browser preview mode — persistent logs active on Android console']
+      });
     }
   };
 

@@ -292,6 +292,14 @@
     kb_shift: 'SHIFT',
     kb_delete: 'DELETE',
     kb_space: 'space',
-    kb_done: 'OK'
+    kb_done: 'OK',
+
+    // --- Developer Logs Viewer ---
+    dev_logs_group: 'Persistent logs (2.5 MB max)',
+    dev_logs_filter: 'Filter',
+    dev_logs_all: 'All',
+    dev_logs_err: 'Errors',
+    dev_logs_refresh: 'Refresh',
+    dev_logs_empty: 'No entries for this filter.'
   };
 })(window);

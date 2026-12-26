@@ -80,6 +80,7 @@ class FakeTreadmillBox(
     var startCalls: Int = 0
     var pauseCalls: Int = 0
     var endWorkoutCalls: Int = 0
+    var flightProvider: () -> List<FlightRecorder.Event> = { emptyList() }
     val stepSpeedCalls = mutableListOf<Double>()
     val setSpeedCalls = mutableListOf<Double>()
     val setFanCalls = mutableListOf<Int>()
@@ -125,7 +126,7 @@ class FakeTreadmillBox(
     override fun reportExternalHeartRate(bpm: Int) { lastExternalBpm = bpm }
     override fun dumpFlightBox(reason: String): String? = flightPath
     override fun recordMarker(tag: String, text: String) {}
-    override fun flightSnapshot(): List<FlightRecorder.Event> = emptyList()
+    override fun flightSnapshot(): List<FlightRecorder.Event> = flightProvider()
 }
 
 class FakeBridgeHost : BridgeHost {

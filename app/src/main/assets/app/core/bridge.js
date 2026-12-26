@@ -95,6 +95,9 @@
     // Diagnostics & Developer Inspector
     boardLimits: function () { return callJson('boardLimits', [], { minKph: 1.6, maxKph: 16, minGrade: 0, maxGrade: 10 }); },
     inspector: function () { return callJson('inspectorJson', [], {}); },
+    recentLogs: function (limit, filter) {
+      return callJson('recentLogsJson', [Number(limit) || 60, String(filter || 'ALL')], { path: '', lines: [] });
+    },
     dumpFlightBox: function () { return String(callVoid('dumpFlightBox') || ''); }
   };
 })(window);

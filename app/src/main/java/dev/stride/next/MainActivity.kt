@@ -21,6 +21,7 @@ import dev.stride.next.bridge.BridgeHost
 import dev.stride.next.core.TreadmillBox
 import dev.stride.next.core.UsbLinkState
 import dev.stride.next.data.ProfileRepository
+import dev.stride.next.diag.AppLog
 import dev.stride.next.engine.EngineState
 import dev.stride.next.session.SessionCoordinator
 
@@ -108,7 +109,9 @@ class MainActivity : Activity() {
             }
         }
         if (was > 0) {
-            Log.i(TAG, "sleep: awake ($reason, from stage $was)")
+            val msg = "sleep: awake ($reason, from stage $was)"
+            Log.i(TAG, msg)
+            AppLog.i("APP", msg)
         }
     }
 
@@ -134,7 +137,9 @@ class MainActivity : Activity() {
                     if (sleepStage == 0) {
                         sleepStage = 1
                         setWindowBrightness(0.02f)
-                        Log.i(TAG, "sleep: stage 1 (dim clock); deep sleep in ${DEEP_SLEEP_AFTER_DIM_MS / 1000}s")
+                        val msg = "sleep: stage 1 (dim clock); deep sleep in ${DEEP_SLEEP_AFTER_DIM_MS / 1000}s"
+                        Log.i(TAG, msg)
+                        AppLog.i("APP", msg)
                     }
                     if (sleepStage == 1) {
                         mainHandler.postDelayed(deepSleepRunnable, DEEP_SLEEP_AFTER_DIM_MS)
@@ -167,6 +172,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
+        AppLog.i("APP", "MainActivity onCreate (restored=${savedInstanceState != null}, active=${coordinator.activeProfileId()})")
 
         if (coordinator.activeProfileId() == null) {
             savedInstanceState?.getString(KEY_ACTIVE_PROFILE_ID)?.takeIf { it.isNotBlank() }?.let { id ->
@@ -184,7 +190,13 @@ class MainActivity : Activity() {
             labSupport.attach(this, intent)
             webChromeClient = object : WebChromeClient() {
                 override fun onConsoleMessage(cm: ConsoleMessage): Boolean {
-                    Log.i("StrideNextJS", "${cm.sourceId()}:${cm.lineNumber()} [${cm.messageLevel()}] ${cm.message()}")
+                    val line = "${cm.sourceId()}:${cm.lineNumber()} [${cm.messageLevel()}] ${cm.message()}"
+                    Log.i("StrideNextJS", line)
+                    when (cm.messageLevel()) {
+                        ConsoleMessage.MessageLevel.ERROR -> AppLog.e("JS", line)
+                        ConsoleMessage.MessageLevel.WARNING -> AppLog.w("JS", line)
+                        else -> {}
+                    }
                     return true
                 }
             }
@@ -236,7 +248,9 @@ class MainActivity : Activity() {
         if (::web.isInitialized) {
             web.evaluateJavascript("window.STRIDE_OVERLAYS && window.STRIDE_OVERLAYS.setDeepSleep(true)", null)
         }
-        Log.i(TAG, "sleep: stage 2 (backlight floor 1/255, idle 5 Hz repaints paused)")
+        val msg = "sleep: stage 2 (backlight floor 1/255, idle 5 Hz repaints paused)"
+        Log.i(TAG, msg)
+        AppLog.i("APP", msg)
     }
 
     private fun exitToAndroidLauncher() {
@@ -285,7 +299,11 @@ class MainActivity : Activity() {
         box.removeListener(boxListener)
         labSupport.detach(if (::web.isInitialized) web else null)
         if (!isChangingConfigurations && !box.currentState().hasActiveSession) {
+            AppLog.i("APP", "MainActivity onDestroy (idle -> shutdown BLE)")
             coordinator.shutdown()
+            AppLog.flush()
+        } else {
+            AppLog.i("APP", "MainActivity onDestroy (preserving services: cfg=$isChangingConfigurations active=${box.currentState().hasActiveSession})")
         }
         if (::web.isInitialized) {
             try {

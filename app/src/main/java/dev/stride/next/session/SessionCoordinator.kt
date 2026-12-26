@@ -11,6 +11,7 @@ import dev.stride.next.data.JsonCodec.str
 import dev.stride.next.data.ProfileRepository
 import dev.stride.next.data.UserProfile
 import dev.stride.next.data.WorkoutSession
+import dev.stride.next.diag.AppLog
 import dev.stride.next.engine.EngineState
 import kotlin.math.roundToInt
 
@@ -80,6 +81,9 @@ class SessionCoordinator(
         val changed = currentId != profile.id
         activeProfileId = profile.id
         applyProfileToHardwareLocked(profile, clearBpmOnSwitch = changed)
+        if (changed) {
+            AppLog.i("SESSION", "selectProfile id=${profile.id} hrSrc=${profile.hr.source} strap=${profile.hr.address.ifBlank { "none" }}")
+        }
         profile
     }
 
@@ -92,10 +96,12 @@ class SessionCoordinator(
     fun clearActiveProfile(resetGuest: Boolean = true, force: Boolean = false): Boolean = synchronized(lock) {
         if (!force && box.currentState().hasActiveSession) return false
         val wasGuest = activeProfileId == AppConfigDefaults.GUEST_ID
+        val prevId = activeProfileId
         resetHardwareToHomeLocked()
         if (wasGuest && resetGuest) {
             repo.resetGuest()
         }
+        if (prevId != null) AppLog.i("SESSION", "clearActiveProfile prev=$prevId")
         true
     }
 
@@ -213,6 +219,7 @@ class SessionCoordinator(
                 }
                 autoRecordedSeq = sessionSeq
                 autoRecordedProfileId = activeId
+                AppLog.i("SESSION", "auto-recorded summary for $activeId dur=${baseSession.durationSec}s dist=${baseSession.distanceM.roundToInt()}m")
             }
         }
         observedActive = false
@@ -260,6 +267,9 @@ class SessionCoordinator(
             autoRecordedSeq = sessionSeq
             autoRecordedProfileId = activeId
         }
+        if (updated != null) {
+            AppLog.i("SESSION", "recordSession id=$activeId dur=${incoming.durationSec}s hrMethod=${incoming.hrMethod.ifBlank { "none" }} zones=${incoming.hrZoneSecs}")
+        }
         RecordSessionResult(
             ok = updated != null,
             error = if (updated == null) "not_found" else "",
@@ -293,6 +303,7 @@ class SessionCoordinator(
         val addr = p.hr.address
         if (addr.isBlank() || p.hr.source == AppConfigDefaults.HR_GRIPS) return false
         if (hr.connected && hr.activeAddress().equals(addr, ignoreCase = true)) return false
+        AppLog.i("SESSION", "manual HR reconnect profile=$profileId addr=$addr")
         hr.disconnect()
         box.reportExternalHeartRate(0)
         hr.connect(addr)

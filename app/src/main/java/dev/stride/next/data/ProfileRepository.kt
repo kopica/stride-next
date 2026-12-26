@@ -3,6 +3,7 @@ package dev.stride.next.data
 import android.content.Context
 import android.util.Log
 import dev.stride.next.data.JsonCodec.str
+import dev.stride.next.diag.AppLog
 import java.io.File
 import java.io.FileOutputStream
 
@@ -195,6 +196,7 @@ class ProfileRepository(private val store: ConfigStore) {
                 val parsed = AppDocument.fromJson(raw)
                 if (parsed != null) return parsed
             }
+            AppLog.w("CONFIG", "Existing config document is corrupt/empty/unreadable -> backing up")
             store.backupCorruptDocument()
             return AppDocument()
         }
@@ -202,6 +204,7 @@ class ProfileRepository(private val store: ConfigStore) {
         if (legacy != null) {
             val migrated = migrateFromLegacy(legacy)
             store.writeDocument(migrated.toJson())
+            AppLog.i("CONFIG", "Migrated legacy SharedPreferences (${migrated.profiles.size} profiles)")
             return migrated
         }
         return AppDocument()

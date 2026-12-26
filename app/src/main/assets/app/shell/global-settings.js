@@ -9,6 +9,7 @@
   'use strict';
 
   var activeTab = 'people';
+  var devLogFilter = 'ALL'; // 'ALL' | 'BLE' | 'BOX' | 'ERR'
 
   var shell = global.STRIDE_SETTINGS_SHELL.create({
     id: 'v2GlobalSettings',
@@ -261,6 +262,65 @@
     });
     fbRow.appendChild(fbBtn);
     box.appendChild(fbRow);
+
+    var logGrp = document.createElement('div');
+    logGrp.className = 'sx-group';
+    logGrp.textContent = t('dev_logs_group');
+    box.appendChild(logGrp);
+
+    var logCtrl = document.createElement('div');
+    logCtrl.className = 'sx-row';
+    logCtrl.innerHTML = '<div><div class="sx-rl">' + esc(t('dev_logs_filter')) + '</div><div class="sx-rd" id="devLogPath"></div></div>';
+    var logSeg = document.createElement('div');
+    logSeg.className = 'sx-seg';
+    var logFilters = [
+      ['ALL', t('dev_logs_all')],
+      ['BLE', 'BLE'],
+      ['BOX', 'Box'],
+      ['ERR', t('dev_logs_err')]
+    ];
+    var logPre = document.createElement('pre');
+    logPre.className = 'dev-log-box';
+    logPre.id = 'devLogBox';
+
+    function refreshLogs() {
+      var data = STRIDE_BRIDGE.recentLogs(80, devLogFilter) || {};
+      var pathEl = document.getElementById('devLogPath');
+      if (pathEl) pathEl.textContent = data.path || '';
+      var lines = data.lines || [];
+      logPre.textContent = lines.length ? lines.join('\n') : t('dev_logs_empty');
+      logPre.scrollTop = logPre.scrollHeight;
+    }
+
+    var filterBtns = [];
+    for (var fi = 0; fi < logFilters.length; fi++) {
+      (function (item) {
+        var fb = document.createElement('button');
+        fb.type = 'button';
+        fb.className = 'sx-btn' + (devLogFilter === item[0] ? ' on' : '');
+        fb.textContent = item[1];
+        STRIDE_TOUCH.tap(fb, function () {
+          devLogFilter = item[0];
+          for (var j = 0; j < filterBtns.length; j++) {
+            if (filterBtns[j].key === devLogFilter) filterBtns[j].el.classList.add('on');
+            else filterBtns[j].el.classList.remove('on');
+          }
+          refreshLogs();
+        });
+        filterBtns.push({ key: item[0], el: fb });
+        logSeg.appendChild(fb);
+      })(logFilters[fi]);
+    }
+    var refBtn = document.createElement('button');
+    refBtn.type = 'button';
+    refBtn.className = 'sx-btn pri';
+    refBtn.textContent = t('dev_logs_refresh');
+    STRIDE_TOUCH.tap(refBtn, refreshLogs);
+    logSeg.appendChild(refBtn);
+    logCtrl.appendChild(logSeg);
+    box.appendChild(logCtrl);
+    box.appendChild(logPre);
+    refreshLogs();
 
     if (global.STRIDE_LAB && typeof global.STRIDE_LAB.renderSettings === 'function') {
       var labGrp = document.createElement('div');

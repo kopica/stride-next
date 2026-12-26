@@ -6,6 +6,7 @@ import dev.stride.next.data.AppConfigDefaults
 import dev.stride.next.data.JsonCodec
 import dev.stride.next.data.ProfileRepository
 import dev.stride.next.data.UserProfile
+import dev.stride.next.diag.AppLog
 import dev.stride.next.session.SessionCoordinator
 import java.util.Locale
 import kotlin.math.round
@@ -295,6 +296,14 @@ class AppBridge(
         meta["activeProfileId"] = coordinator.activeProfileId()
         return JsonCodec.stringify(meta)
     }
+
+    @JavascriptInterface
+    fun recentLogsJson(limit: Int, filter: String?): String = JsonCodec.stringify(
+        linkedMapOf(
+            "path" to AppLog.logDirPath(),
+            "lines" to AppLog.recentLines(limit = limit.coerceIn(1, 150), filter = filter.orEmpty()),
+        )
+    )
 
     private companion object {
         private const val KM_PER_MI = 1.609344
