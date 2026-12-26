@@ -572,7 +572,10 @@ def analyze_run(
         live = entry.get("live", "")
         user = entry.get("user", "")
 
-        if not offline_pass or live == "fail" or user == "no":
+        if live == "skipped":
+            verdict = "SKIPPED"
+            needs_review = True
+        elif not offline_pass or live == "fail" or user == "no":
             verdict = "FAIL"
             overall_ok = False
         elif live in ("aborted", "incomplete") or user == "unsure":

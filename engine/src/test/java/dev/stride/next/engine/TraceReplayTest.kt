@@ -2,6 +2,7 @@ package dev.stride.next.engine
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -112,6 +113,4 @@ class TraceReplayTest {
         assertEquals(recordedFinal.distanceM, replayedFinal.distanceM, 1e-6)
         assertFalse("All recorded exchanges must be consumed", replayTransport.isOpen)
     }
-
-    private fun assertFalse(msg: String, cond: Boolean) = org.junit.Assert.assertFalse(msg, cond)
 }

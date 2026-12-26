@@ -85,6 +85,7 @@
     setSpeed: function (kph) { callVoid('setSpeed', [Number(kph) || 0]); },
     setResumeSpeed: function (kph) { callVoid('setResumeSpeed', [Number(kph) || 0]); },
     stepIncline: function (deltaPct) { callVoid('incline', [Number(deltaPct) || 0]); },
+    setIncline: function (gradePct) { callVoid('setIncline', [Number(gradePct) || 0]); },
     cycleFan: function () { callVoid('fan'); },
     ackDmk: function () { callVoid('ackDmk'); },
     wakeState: function () { return String(callVoid('wakeState') || 'awake'); },
@@ -93,7 +94,7 @@
     quitApp: function () { callVoid('quitApp'); },
 
     // Diagnostics & Developer Inspector
-    boardLimits: function () { return callJson('boardLimits', [], { minKph: 1.6, maxKph: 16, minGrade: 0, maxGrade: 10 }); },
+    boardLimits: function () { return callJson('boardLimits', [], { minKph: 1.6, maxKph: 19, minGrade: -3, maxGrade: 12 }); },
     inspector: function () { return callJson('inspectorJson', [], {}); },
     recentLogs: function (limit, filter) {
       return callJson('recentLogsJson', [Number(limit) || 60, String(filter || 'ALL')], { path: '', lines: [] });

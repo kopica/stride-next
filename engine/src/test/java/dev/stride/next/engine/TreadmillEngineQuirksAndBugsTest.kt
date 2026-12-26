@@ -102,6 +102,7 @@ class TreadmillEngineQuirksAndBugsTest {
     fun bug1_resumeAfterPause_rampsBackToMemorizedSpeedInsteadOfStallingAt2Mph() {
         val h = Harness()
         h.board.kphEchoBiasCenti = -1 // Also test FitPro's -0.01 km/h echo (3.21 for 3.22)
+        h.board.delayedResumeStartCentiKph = null // Exercise immediate 3.22 km/h (2 mph) reset quirk
         h.boot()
 
         // Start workout, pass 3s countdown + initial warmup ramp
@@ -803,5 +804,61 @@ class TreadmillEngineQuirksAndBugsTest {
 
         assertEquals(EngineSession.WELCOME, h2.engine.currentState().session)
         assertEquals(0.0, h2.board.targetKph, 1e-6)
+    }
+
+    @Test
+    fun fanlessBoard_endWorkoutEmitsZeroRejectedFanWrites() {
+        val board = FakeFitProBoard()
+        board.fanSupported = false
+        var fanWritesAfterEnd = 0
+        var countFanWrites = false
+        val clock = VirtualClock()
+        val transport = object : FitProTransport {
+            override val isOpen: Boolean get() = board.isOpen
+            override fun exchange(frame: ByteArray): ByteArray? {
+                val parsed = FitPro.decodeReadWriteRequest(frame)
+                if (countFanWrites && parsed != null && parsed.writes.containsKey(FitPro.Field.FAN_STATE)) {
+                    fanWritesAfterEnd++
+                }
+                return board.exchange(frame)
+            }
+            override fun reacquire(): Boolean = board.reacquire()
+            override fun close() = board.close()
+        }
+        val engine = TreadmillEngine(rawTransport = transport, clock = clock, warmupMsProvider = { 0L })
+        assertTrue(engine.initBoardSession())
+        // Advance past FAN_EVERY_MS so readFan() discovers fanReadable = false
+        repeat(30) { clock.advanceBy(TreadmillEngine.POLL_MS); board.advancePhysics(TreadmillEngine.POLL_MS); engine.tickOnce() }
+
+        engine.startWorkout()
+        repeat(17) { clock.advanceBy(TreadmillEngine.POLL_MS); board.advancePhysics(TreadmillEngine.POLL_MS); engine.tickOnce() }
+        engine.setSpeed(6.0)
+        repeat(5) { clock.advanceBy(TreadmillEngine.POLL_MS); board.advancePhysics(TreadmillEngine.POLL_MS); engine.tickOnce() }
+        engine.pause()
+        repeat(3) { clock.advanceBy(TreadmillEngine.POLL_MS); board.advancePhysics(TreadmillEngine.POLL_MS); engine.tickOnce() }
+        countFanWrites = true
+        engine.endWorkout(0L)
+        repeat(30) { clock.advanceBy(TreadmillEngine.POLL_MS); board.advancePhysics(TreadmillEngine.POLL_MS); engine.tickOnce() }
+        assertEquals("Fanless board must not send rejected FAN_STATE=0 writes on endWorkout", 0, fanWritesAfterEnd)
+    }
+
+    @Test
+    fun truncatedIdleLockoutClearReply_doesNotThrowDuringInit() {
+        val board = FakeFitProBoard()
+        board.idleModeLockout = 1
+        val transport = object : FitProTransport {
+            override val isOpen: Boolean get() = board.isOpen
+            override fun exchange(frame: ByteArray): ByteArray? {
+                val parsed = FitPro.decodeReadWriteRequest(frame)
+                if (parsed != null && parsed.writes.containsKey(FitPro.Field.IDLE_MODE_LOCKOUT)) {
+                    return byteArrayOf(0x04, 0x03, 0x01) // truncated 3-byte packet
+                }
+                return board.exchange(frame)
+            }
+            override fun reacquire(): Boolean = board.reacquire()
+            override fun close() = board.close()
+        }
+        val engine = TreadmillEngine(rawTransport = transport, clock = VirtualClock())
+        assertTrue("initBoardSession should survive truncated IDLE_MODE_LOCKOUT clear reply", engine.initBoardSession())
     }
 }

@@ -123,7 +123,7 @@
   /** Dynamic speed presets within board `[minKph..maxKph]` in the person's units. */
   function quickSpeedPresets(minKph, maxKph, profile) {
     var lo = Number(minKph) || 1.6;
-    var hi = Number(maxKph) || 16.0;
+    var hi = Number(maxKph) || 19.0;
     var raw = isImperial(profile)
       ? [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
       : [3.0, 5.0, 6.5, 8.0, 10.0, 12.0, 14.0];

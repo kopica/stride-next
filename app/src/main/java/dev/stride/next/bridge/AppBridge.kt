@@ -218,7 +218,7 @@ class AppBridge(
             return
         }
         val minKph = s.minKph.takeIf { it.isFinite() && it > 0.0 } ?: 1.6
-        val maxKph = s.maxKph.takeIf { it.isFinite() && it >= minKph } ?: 16.0
+        val maxKph = s.maxKph.takeIf { it.isFinite() && it >= minKph } ?: 19.0
         val base = when {
             s.targetSpeedKph > 0.0 -> s.targetSpeedKph
             s.speedKph > 0.0 -> s.speedKph
@@ -239,6 +239,19 @@ class AppBridge(
     @JavascriptInterface fun setSpeed(kph: Double) = box.setSpeed(kph)
     @JavascriptInterface fun setResumeSpeed(kph: Double) = box.setResumeSpeed(kph)
     @JavascriptInterface fun incline(delta: Double) = box.stepIncline(delta)
+    @JavascriptInterface
+    fun setIncline(gradePct: Double) {
+        if (!gradePct.isFinite()) return
+        val s = box.currentState()
+        if (s.awaitingStart || s.dmk) return
+        val moving = s.mode == "warmup" || s.mode == "running" || s.mode == "cooldown"
+        if (!moving) return
+        val minG = s.minGrade.takeIf { it.isFinite() } ?: -3.0
+        val maxG = s.maxGrade.takeIf { it.isFinite() && it >= minG } ?: 12.0
+        val clamped = gradePct.coerceIn(minG, maxG)
+        val delta = round((clamped - s.targetInclinePct) * 10.0) / 10.0
+        if (delta != 0.0) box.stepIncline(delta)
+    }
     @JavascriptInterface
     fun fan() {
         val cur = box.currentState().fanLevel

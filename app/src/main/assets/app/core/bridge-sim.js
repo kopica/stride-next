@@ -64,6 +64,7 @@
       if (!HUD_ID_RE.test(hudKey)) continue;
       var subPatch = hudPrefsPatch[rawHud];
       if (!subPatch || typeof subPatch !== 'object' || Array.isArray(subPatch)) continue;
+      if (!all.hasOwnProperty(hudKey) && Object.keys(all).length >= 16) continue;
       var target = (all[hudKey] && typeof all[hudKey] === 'object') ? all[hudKey] : {};
       for (var rk in subPatch) {
         if (!subPatch.hasOwnProperty(rk)) continue;
@@ -72,7 +73,10 @@
         var rv = subPatch[rk];
         if (rv === null) {
           delete target[k];
-        } else if (typeof rv === 'boolean') {
+          continue;
+        }
+        if (!target.hasOwnProperty(k) && Object.keys(target).length >= 32) continue;
+        if (typeof rv === 'boolean') {
           target[k] = rv;
         } else if (typeof rv === 'number' && isFinite(rv)) {
           target[k] = rv;
@@ -201,9 +205,9 @@
     boardMode: 1,
     deviceId: 0x02,
     minKph: 1.6,
-    maxKph: 16.0,
-    minGrade: 0.0,
-    maxGrade: 10.0
+    maxKph: 19.0,
+    minGrade: -3.0,
+    maxGrade: 12.0
   };
 
   var countdownUntil = 0;
@@ -639,7 +643,10 @@
       var moving = eng.mode === 'warmup' || eng.mode === 'running' || eng.mode === 'cooldown';
       var base = eng.targetSpeedKph > 0 ? eng.targetSpeedKph : (eng.speedKph > 0 ? eng.speedKph : (eng.selectedSpeedKph > 0 ? eng.selectedSpeedKph : eng.minKph));
       if (eng.awaitingStart || eng.dmk || !moving) {
-        mockStride.setSpeed(eng.selectedSpeedKph + delta);
+        var halfMphKph = 0.5 * 1.609344;
+        var sign = delta >= 0 ? 1 : -1;
+        var snapped = Math.round(((eng.selectedSpeedKph / halfMphKph) + sign)) * halfMphKph;
+        mockStride.setSpeed(Math.round(clamp(snapped, eng.minKph, eng.maxKph) * 100) / 100);
         return;
       }
       var p = activeProfile();
@@ -658,6 +665,13 @@
     },
     setResumeSpeed: function (k) { eng.resumeKph = clamp(Number(k) || eng.minKph, eng.minKph, eng.maxKph); },
     incline: function (d) { eng.targetInclinePct = clamp(eng.targetInclinePct + Number(d || 0), eng.minGrade, eng.maxGrade); },
+    setIncline: function (g) {
+      var v = Number(g);
+      if (!isFinite(v) || eng.awaitingStart || eng.dmk) return;
+      var moving = eng.mode === 'warmup' || eng.mode === 'running' || eng.mode === 'cooldown';
+      if (!moving) return;
+      eng.targetInclinePct = clamp(v, eng.minGrade, eng.maxGrade);
+    },
     fan: function () { eng.fanLevel = (eng.fanLevel + 1) % 4; },
     ackDmk: function () { eng.dmk = false; eng.boardMode = 1; emitEngine(); },
     wakeState: function () { return 'awake'; },

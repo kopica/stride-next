@@ -22,7 +22,14 @@ import org.junit.Test
 
 class AppBridgeTest {
 
-    private fun newFixture(): Triple<AppBridge, FakeTreadmillBox, FakeHeartRateController> {
+    private data class Fixture(
+        val bridge: AppBridge,
+        val box: FakeTreadmillBox,
+        val hr: FakeHeartRateController,
+        val host: FakeBridgeHost,
+    )
+
+    private fun newFixture(): Fixture {
         val repo = ProfileRepository(InMemoryConfigStore())
         val box = FakeTreadmillBox()
         val hr = FakeHeartRateController(
@@ -30,19 +37,12 @@ class AppBridgeTest {
         )
         val coord = SessionCoordinator(box, repo, hr)
         val host = FakeBridgeHost()
-        return Triple(AppBridge(box, repo, coord, host), box, hr)
+        return Fixture(AppBridge(box, repo, coord, host), box, hr, host)
     }
 
     @Test
     fun fullBridgeFlowCreateSelectCustomizePairAndInspect() {
-        val repo = ProfileRepository(InMemoryConfigStore())
-        val box = FakeTreadmillBox()
-        val hr = FakeHeartRateController(
-            devices = listOf(HeartRateDevice("AA:BB:CC:DD:EE:01", "Polar H10", -52))
-        )
-        val coord = SessionCoordinator(box, repo, hr)
-        val host = FakeBridgeHost()
-        val bridge = AppBridge(box, repo, coord, host)
+        val (bridge, box, hr, host) = newFixture()
 
         // Update global settings
         val afterGlobal = JsonCodec.parseObject(
@@ -235,5 +235,59 @@ class AppBridgeTest {
         val after = JsonCodec.parseObject(bridge.saveGlobalJson("""{"allowGuest":false}"""))!!
         assertTrue(after.obj("global")!!.bool("allowGuest"))
         assertEquals(AppConfigDefaults.GUEST_ID, after.str("activeProfileId"))
+    }
+
+    @Test
+    fun setInclineComputesLiveDeltaClampsAndRejectsWhenInactiveOrNonFinite() {
+        val (bridge, box, _, _) = newFixture()
+        box.state = box.state.copy(minGrade = -3.0, maxGrade = 12.0, targetInclinePct = 1.0)
+
+        // Ignored while idle
+        bridge.setIncline(5.0)
+        assertTrue(box.stepInclineCalls.isEmpty())
+
+        bridge.startWorkout()
+        bridge.setIncline(Double.NaN)
+        bridge.setIncline(Double.POSITIVE_INFINITY)
+        assertTrue(box.stepInclineCalls.isEmpty())
+
+        bridge.setIncline(5.0)
+        assertEquals(4.0, box.stepInclineCalls.last(), 1e-6)
+        assertEquals(5.0, box.state.targetInclinePct, 1e-6)
+
+        // Clamps above maxGrade and below minGrade
+        bridge.setIncline(25.0)
+        assertEquals(12.0, box.state.targetInclinePct, 1e-6)
+        bridge.setIncline(-10.0)
+        assertEquals(-3.0, box.state.targetInclinePct, 1e-6)
+
+        // Ignored under DMK
+        box.state = box.state.copy(dmk = true)
+        val countBefore = box.stepInclineCalls.size
+        bridge.setIncline(2.0)
+        assertEquals(countBefore, box.stepInclineCalls.size)
+    }
+
+    @Test
+    fun speedGuardsNonFiniteZeroDmkAndUpperClampAndBoardLimits() {
+        val (bridge, box, _, _) = newFixture()
+        bridge.startWorkout()
+        box.state = box.state.copy(minKph = 1.6, maxKph = 19.0, speedKph = 18.8, targetSpeedKph = 18.8)
+
+        bridge.speed(Double.NaN)
+        bridge.speed(Double.POSITIVE_INFINITY)
+        bridge.speed(0.0)
+        assertTrue(box.setSpeedCalls.isEmpty())
+
+        bridge.speed(0.5)
+        assertEquals(19.0, box.setSpeedCalls.last(), 1e-6)
+
+        box.state = box.state.copy(dmk = true)
+        bridge.speed(0.5)
+        assertEquals(listOf(0.5), box.stepSpeedCalls)
+
+        val limits = JsonCodec.parseObject(bridge.boardLimits())!!
+        assertEquals(1.6, (limits["minKph"] as Number).toDouble(), 1e-6)
+        assertEquals(19.0, (limits["maxKph"] as Number).toDouble(), 1e-6)
     }
 }

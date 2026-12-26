@@ -87,7 +87,7 @@ internal class AndroidFlightPersistence(
                 .ifEmpty { "dump" }
             val out = File(dir, "flight-$stamp-$safeReason.jsonl")
             out.writeText(jsonl, Charsets.UTF_8)
-            pruneOldDumpsLocked(dir)
+            pruneOldDumpsLocked(dir, keep = out)
             Log.e(tag, "FLIGHTBOX DUMPED ($safeReason): ${out.absolutePath}")
             out.absolutePath
         } catch (e: Exception) {
@@ -96,12 +96,19 @@ internal class AndroidFlightPersistence(
         }
     }
 
-    private fun pruneOldDumpsLocked(dir: File) {
+    private fun pruneOldDumpsLocked(dir: File, keep: File) {
         val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".jsonl") }
-            ?.sortedByDescending { it.name } ?: return
+            ?.sortedWith(compareByDescending<File> { it.lastModified() }.thenByDescending { it.name })
+            ?: return
         if (files.size <= maxDumpFiles) return
-        for (old in files.drop(maxDumpFiles)) {
-            old.delete()
+        val keepPath = keep.absolutePath
+        var toDelete = files.size - maxDumpFiles
+        for (idx in files.size - 1 downTo 0) {
+            if (toDelete <= 0) break
+            val candidate = files[idx]
+            if (candidate.absolutePath == keepPath) continue
+            candidate.delete()
+            toDelete--
         }
     }
 }

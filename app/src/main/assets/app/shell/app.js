@@ -37,6 +37,7 @@
   function workoutCtx() {
     return {
       appState: appState,
+      profile: workoutProfile(),
       global: appState.global || {},
       i18n: global.STRIDE_I18N,
       units: global.STRIDE_UNITS,
@@ -104,6 +105,7 @@
       setSpeed: function (k) { STRIDE_BRIDGE.setSpeed(k); },
       setResumeSpeed: function (k) { STRIDE_BRIDGE.setResumeSpeed(k); },
       stepIncline: function (d) { STRIDE_BRIDGE.stepIncline(d); },
+      setIncline: function (g) { STRIDE_BRIDGE.setIncline(g); },
       cycleFan: function () { STRIDE_BRIDGE.cycleFan(); },
       toggleSpeedMode: function () {
         var wp = workoutProfile();

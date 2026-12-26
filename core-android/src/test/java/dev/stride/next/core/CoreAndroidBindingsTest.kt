@@ -85,6 +85,14 @@ class CoreAndroidBindingsTest {
         assertEquals(3, remaining.size)
         assertTrue(remaining.any { it.name.endsWith("-dump.jsonl") })
 
+        // Simulate offline RTC reset to 1970: brand-new dump must still be kept even with older-sorting name
+        val newerExisting = File(dumpDir, "flight-20990101-000001-000-future.jsonl")
+        newerExisting.writeText("future")
+        newerExisting.setLastModified(System.currentTimeMillis() + 60_000L)
+        val rtcResetPath = persistence.dumpJsonl("rtc_reset", "keep-me")
+        assertNotNull(rtcResetPath)
+        assertTrue("Newly written dump must not be pruned", File(rtcResetPath!!).exists())
+
         // Incident log appends and rotates when exceeding 64 KiB
         persistence.recordIncident(monoMs = 15_000L, wallMs = 1_700_000_000_000L, line = "first incident")
         val incFile = File(tempDir.root, "incidents.log")

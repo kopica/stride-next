@@ -292,8 +292,21 @@ internal class RealTreadmillBox private constructor(
             @Suppress("DEPRECATION")
             val device: UsbDevice? = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)
             if (granted && device != null) {
-                stopSiblingBackgroundApps()
-                openAndStartEngine(device)
+                val shouldOpen = synchronized(lifecycleLock) {
+                    val anyVisible = startedActivities.any { !it.isFinishing && !it.isDestroyed }
+                    if (anyVisible) {
+                        hardwareActive = true
+                        true
+                    } else {
+                        false
+                    }
+                }
+                if (shouldOpen) {
+                    stopSiblingBackgroundApps()
+                    openAndStartEngine(device)
+                } else {
+                    Log.i(CORE_TAG, "ignoring USB permission grant — no visible Activity")
+                }
             } else {
                 Log.w(CORE_TAG, "USB permission denied")
                 synchronized(lifecycleLock) { hardwareActive = false }
@@ -375,11 +388,26 @@ internal class RealTreadmillBox private constructor(
     }
 
     private fun openAndStartEngine(device: UsbDevice) {
+        val stillActive = synchronized(lifecycleLock) {
+            hardwareActive && startedActivities.any { !it.isFinishing && !it.isDestroyed }
+        }
+        if (!stillActive) {
+            Log.i(CORE_TAG, "ignoring USB open — app no longer active")
+            return
+        }
         val err = usbTransport.open(device)
         if (err != null) {
             Log.e(CORE_TAG, "USB open failed: $err")
             synchronized(lifecycleLock) { hardwareActive = false }
             updateUsbState(UsbLinkState.OPEN_FAILED, err)
+            return
+        }
+        val startPolling = synchronized(lifecycleLock) {
+            hardwareActive && startedActivities.any { !it.isFinishing && !it.isDestroyed }
+        }
+        if (!startPolling) {
+            Log.i(CORE_TAG, "closing USB immediately — app stopped during open")
+            usbTransport.close()
             return
         }
         updateUsbState(UsbLinkState.CONNECTED)

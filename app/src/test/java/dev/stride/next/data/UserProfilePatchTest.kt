@@ -174,4 +174,31 @@ class UserProfilePatchTest {
         assertTrue("nested" !in studio)
         assertTrue("bad key!" !in studio)
     }
+
+    @Test
+    fun hudPrefsEnforcesStudio14Keys32CapNullDelete32CharTruncateAndNonFinite() {
+        val studioPatch = linkedMapOf<String, Any?>(
+            "leftPage" to 0, "rightPage" to 1, "hrRange" to "10m", "spRange" to "30m",
+            "hcTimeMode" to "zone", "uniMode" to 1, "uniSeries" to "spd,inc",
+            "uniRange" to "all", "uniScale" to "auto",
+            "top0" to "dist,lap", "top1" to "time,ztm", "top2" to "pace,apce,gap",
+            "top3" to "cal,wat", "top4" to "elev,vam",
+            "longVal" to "a".repeat(50),
+            "nanVal" to Double.NaN,
+            "infVal" to Double.POSITIVE_INFINITY,
+        )
+        for (i in 0 until 25) studioPatch["extra_$i"] = i
+        val patched = baseProfile().applyPatch(mapOf("hudPrefs" to mapOf("studio" to studioPatch)))
+        val studio = (patched.extensions["hudPrefs"] as Map<*, *>)["studio"] as Map<*, *>
+        assertEquals(AppConfigDefaults.MAX_HUD_PREF_KEYS, studio.size)
+        assertEquals("auto", studio["uniScale"])
+        assertEquals("elev,vam", studio["top4"])
+        assertEquals(32, (studio["longVal"] as String).length)
+        assertTrue("nanVal" !in studio)
+        assertTrue("infVal" !in studio)
+
+        val deleted = patched.applyPatch(mapOf("hudPrefs" to mapOf("studio" to mapOf("top4" to null))))
+        val studioAfter = (deleted.extensions["hudPrefs"] as Map<*, *>)["studio"] as Map<*, *>
+        assertTrue("top4" !in studioAfter)
+    }
 }

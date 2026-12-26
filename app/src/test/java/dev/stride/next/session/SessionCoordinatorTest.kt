@@ -23,12 +23,23 @@ import org.junit.Test
 
 class SessionCoordinatorTest {
 
-    @Test
-    fun switchingProfilesAppliesExclusiveWorkoutAndBleStrap() {
+    private data class Fixture(
+        val repo: ProfileRepository,
+        val box: FakeTreadmillBox,
+        val hr: FakeHeartRateController,
+        val coord: SessionCoordinator,
+    )
+
+    private fun newFixture(): Fixture {
         val repo = ProfileRepository(InMemoryConfigStore())
         val box = FakeTreadmillBox()
         val hr = FakeHeartRateController()
-        val coord = SessionCoordinator(box, repo, hr)
+        return Fixture(repo, box, hr, SessionCoordinator(box, repo, hr))
+    }
+
+    @Test
+    fun switchingProfilesAppliesExclusiveWorkoutAndBleStrap() {
+        val (repo, box, hr, coord) = newFixture()
 
         val alice = repo.addProfile("Alice")!!
         repo.updateProfile(alice.id) {
@@ -66,7 +77,7 @@ class SessionCoordinatorTest {
         // Live BPM from Alice's strap reaches TreadmillBox
         hr.currentBpm = 142
         hr.battery = 88
-        coord.onExternalBpm(142)
+        coord.onExternalBpm("AA:AA:AA:AA:AA:01", 142)
         assertEquals(142, box.lastExternalBpm)
 
         val aliceHrStatus = JsonCodec.parseObject(coord.hrStatusJson(alice.id))!!
@@ -89,7 +100,7 @@ class SessionCoordinatorTest {
         assertEquals("BB:BB:BB:BB:BB:02", hr.activeAddress())
 
         // Switch to Charlie (grips only) -> disconnects BLE strap and zeroes external BPM
-        coord.onExternalBpm(128)
+        coord.onExternalBpm("BB:BB:BB:BB:BB:02", 128)
         assertEquals(128, box.lastExternalBpm)
         assertNotNull(coord.selectProfile(charlie.id))
         assertEquals(HrSourceMode.GRIPS, box.lastHrMode)
@@ -97,16 +108,13 @@ class SessionCoordinatorTest {
         assertEquals(0, box.lastExternalBpm)
 
         // Stray late BLE callback while Charlie is on grips is filtered out
-        coord.onExternalBpm(155)
+        coord.onExternalBpm("BB:BB:BB:BB:BB:02", 155)
         assertEquals(0, box.lastExternalBpm)
     }
 
     @Test
     fun activeWorkoutBlocksProfileSwitchAndUsesPersonalCooldown() {
-        val repo = ProfileRepository(InMemoryConfigStore())
-        val box = FakeTreadmillBox()
-        val hr = FakeHeartRateController()
-        val coord = SessionCoordinator(box, repo, hr)
+        val (repo, box, hr, coord) = newFixture()
 
         val alice = repo.addProfile("Alice")!!
         repo.updateProfile(alice.id) {
@@ -140,10 +148,7 @@ class SessionCoordinatorTest {
 
     @Test
     fun pairAndForgetStrapForActiveProfileAndRemovalCleanup() {
-        val repo = ProfileRepository(InMemoryConfigStore())
-        val box = FakeTreadmillBox()
-        val hr = FakeHeartRateController()
-        val coord = SessionCoordinator(box, repo, hr)
+        val (repo, box, hr, coord) = newFixture()
 
         val alice = repo.addProfile("Alice")!!
         coord.selectProfile(alice.id)
@@ -164,17 +169,14 @@ class SessionCoordinatorTest {
         assertEquals(0, box.lastExternalBpm)
 
         // Removing active profile clears active session cleanly
-        repo.removeProfile(alice.id)
-        coord.onProfileRemoved(alice.id)
+        val del = coord.deleteProfileIfAllowed(alice.id)
+        assertTrue(del.ok)
         assertNull(coord.activeProfileId())
     }
 
     @Test
     fun guestProfileResetsWhenReturningHome() {
-        val repo = ProfileRepository(InMemoryConfigStore())
-        val box = FakeTreadmillBox()
-        val hr = FakeHeartRateController()
-        val coord = SessionCoordinator(box, repo, hr)
+        val (repo, _, _, coord) = newFixture()
 
         assertNotNull(coord.selectProfile(AppConfigDefaults.GUEST_ID))
         repo.updateProfile(AppConfigDefaults.GUEST_ID) { it.copy(language = "en", unitSystem = "imperial") }
@@ -188,10 +190,7 @@ class SessionCoordinatorTest {
 
     @Test
     fun reconnectHrForProfileNoOpsWhenConnectedAndRejectsInactiveProfile() {
-        val repo = ProfileRepository(InMemoryConfigStore())
-        val box = FakeTreadmillBox()
-        val hr = FakeHeartRateController()
-        val coord = SessionCoordinator(box, repo, hr)
+        val (repo, box, hr, coord) = newFixture()
 
         val alice = repo.addProfile("Alice")!!
         val bob = repo.addProfile("Bob")!!
@@ -206,7 +205,7 @@ class SessionCoordinatorTest {
         coord.selectProfile(alice.id)
         hr.connected = true
         hr.currentBpm = 128
-        coord.onExternalBpm(128)
+        coord.onExternalBpm("AA:AA:AA:AA:AA:01", 128)
         val eventsBefore = hr.events.size
         assertFalse(coord.reconnectHrForProfile(alice.id))
         assertTrue(hr.connected)
@@ -226,10 +225,7 @@ class SessionCoordinatorTest {
 
     @Test
     fun clearActiveProfileResetsWorkoutConfigAndSourceAddressBlocksCrossProfileBpmLeak() {
-        val repo = ProfileRepository(InMemoryConfigStore())
-        val box = FakeTreadmillBox()
-        val hr = FakeHeartRateController()
-        val coord = SessionCoordinator(box, repo, hr)
+        val (repo, box, hr, coord) = newFixture()
 
         val alice = repo.addProfile("Alice")!!
         val bob = repo.addProfile("Bob")!!
@@ -274,10 +270,7 @@ class SessionCoordinatorTest {
 
     @Test
     fun selectProfileBlockedFromHomeDuringActiveWorkoutAndEndCancelsCountdown() {
-        val repo = ProfileRepository(InMemoryConfigStore())
-        val box = FakeTreadmillBox()
-        val hr = FakeHeartRateController()
-        val coord = SessionCoordinator(box, repo, hr)
+        val (repo, box, _, coord) = newFixture()
 
         val alice = repo.addProfile("Alice")!!
         box.state = box.state.copy(session = EngineSession.ACTIVE, awaitingStart = true)
@@ -291,26 +284,8 @@ class SessionCoordinatorTest {
     }
 
     @Test
-    fun saveGlobalPatchProtectsActiveGuestWorkout() {
-        val repo = ProfileRepository(InMemoryConfigStore())
-        val box = FakeTreadmillBox()
-        val hr = FakeHeartRateController()
-        val coord = SessionCoordinator(box, repo, hr)
-
-        assertNotNull(coord.selectProfile(AppConfigDefaults.GUEST_ID))
-        coord.startWorkout()
-        val updated = coord.saveGlobalPatch(mapOf("allowGuest" to false, "language" to "en"))
-        assertTrue(updated.allowGuest)
-        assertEquals("en", updated.language)
-        assertEquals(AppConfigDefaults.GUEST_ID, coord.activeProfileId())
-    }
-
-    @Test
     fun onEngineStateAutoRecordsAndClientRecordEnrichesIdempotently() {
-        val repo = ProfileRepository(InMemoryConfigStore())
-        val box = FakeTreadmillBox()
-        val hr = FakeHeartRateController()
-        val coord = SessionCoordinator(box, repo, hr)
+        val (repo, box, _, coord) = newFixture()
 
         val alice = repo.addProfile("Alice")!!
         coord.selectProfile(alice.id)

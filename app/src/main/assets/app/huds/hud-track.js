@@ -376,7 +376,7 @@
     for (var i = 0; i < n; i++) {
       var z = zones[i];
       segs += '<div class="hz-seg" data-zidx="' + i + '" style="background:' + z.color + '"></div>';
-      lbls += '<div class="hz-lbl" data-zlbl="' + i + '"><span class="hz-lbl-z">Z' + z.z + '</span><span class="hz-lbl-name" data-zlbln="' + i + '"></span></div>';
+      lbls += '<div class="hz-lbl" data-zlbl="' + i + '"><span>Z' + z.z + '</span><span data-zlbln="' + i + '"></span></div>';
       timers +=
         '<div class="hz-tm" data-ztm="' + i + '">' +
           '<div class="hz-tm-k"><span class="hz-tm-dot" style="background:' + z.color + '"></span>Z' + z.z + '</div>' +
@@ -421,7 +421,16 @@
       setStyle(els.centerStage, 'borderColor', '');
       setStyle(els.centerStage, 'boxShadow', '');
     } else {
-      if (isChart) updateHrZoneChart(hrSamples, Date.now());
+      var nowM = STRIDE_HUD_COMMON.nowMs();
+      if (isHr) {
+        var sparkVals = [];
+        for (var hs = 0; hs < hrSamples.length; hs++) {
+          if ((nowM - hrSamples[hs].ts) <= HR_SPARK_WINDOW_MS) sparkVals.push(hrSamples[hs].bpm);
+        }
+        updateSparkline(sparkVals, 60, hrTracker.maxHr, els.hzLine, els.hzArea, null, 240, 52);
+      } else if (isChart) {
+        updateHrZoneChart(hrSamples, nowM);
+      }
       if (lastRenderArgs) {
         syncHrCardsDom(lastRenderArgs.now, lastRenderArgs.hr, lastRenderArgs.profile, lastRenderArgs.rawBpm);
       }
@@ -572,12 +581,12 @@
 
   function mount(container, actions, ctx) {
     var g = (ctx && ctx.global) || {};
-    var p = (ctx && ctx.appState && ctx.appState.activeProfile) || { name: 'Guest', color: '#39e0ff', unitSystem: 'metric', speedMode: 'speed', centerView: 'track' };
+    var p = (ctx && ctx.profile) || (ctx && ctx.appState && (ctx.appState.activeProfile || ctx.appState.guest)) || { name: 'Guest', color: '#39e0ff', unitSystem: 'metric', speedMode: 'speed', centerView: 'track' };
     currentProfile = p;
     centerMode = (p.centerView === 'hr' || p.centerView === 'hr_chart') ? p.centerView : 'track';
     var savedTrack = (p && p.extensions && p.extensions.hudPrefs && p.extensions.hudPrefs.track) || {};
     hcRange = (savedTrack.hcRange === '30m' || savedTrack.hcRange === 'all') ? savedTrack.hcRange : '10m';
-    sessionStartAt = Date.now();
+    sessionStartAt = STRIDE_HUD_COMMON.nowMs();
     ignoreCenterTapUntil = 0;
     speedSamples = [];
     inclineSamples = [];
@@ -640,7 +649,7 @@
         '</div>' +
 
         /* CENTER STAGE: CLICKABLE 400m TRACK <-> HR ZONES BAR <-> 10-MIN HR CURVE */
-        '<div class="trk-stage trk-stage-v3" data-el="centerTap">' +
+        '<div class="trk-stage-v3" data-el="centerTap">' +
           '<div class="trk-track-view" data-el="trackView">' +
             '<svg viewBox="0 0 600 350">' +
               '<path d="' + outerD + '" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="2"></path>' +
@@ -801,7 +810,7 @@
       '</div>' +
 
       /* 4-METRIC STRIP (Temps, Distance, Cardio, Puissance) */
-      '<div class="trk-strip trk-strip-4">' +
+      '<div class="trk-strip">' +
         '<div class="trk-metric"><div class="trk-metric-k">' + esc(t('elapsed')) + '</div><div class="trk-metric-v" data-el="mTime">0:00</div></div>' +
         '<div class="trk-metric"><div class="trk-metric-k">' + esc(t('distance')) + '</div><div class="trk-metric-v"><span data-el="mDist">0.00</span><small data-el="mDistUnit">' + esc(STRIDE_UNITS.distance(0, p).unit) + '</small></div></div>' +
         '<div class="trk-metric hr"><div class="trk-metric-k">\u2665 ' + esc(t('heart_rate')) + '</div><div class="trk-metric-v"><span data-el="mHr">--</span><small>bpm</small></div></div>' +
@@ -909,12 +918,12 @@
       (function (btn) {
         STRIDE_TOUCH.tap(btn, function (e) {
           stopBubble(e);
-          ignoreCenterTapUntil = Date.now() + 350;
+          ignoreCenterTapUntil = STRIDE_HUD_COMMON.nowMs() + 350;
           var nextRange = btn.getAttribute('data-hcrange') || '10m';
           if (nextRange !== hcRange) {
             hcRange = nextRange;
             if (actions && actions.saveHudPrefs) actions.saveHudPrefs('track', { hcRange: hcRange });
-            updateHrZoneChart(hrSamples, Date.now());
+            updateHrZoneChart(hrSamples, STRIDE_HUD_COMMON.nowMs());
             if (lastRenderArgs) {
               syncHrCardsDom(lastRenderArgs.now, lastRenderArgs.hr, lastRenderArgs.profile, lastRenderArgs.rawBpm);
             }
@@ -931,7 +940,7 @@
     );
 
     STRIDE_TOUCH.tap(q('centerTap'), function () {
-      if (Date.now() < ignoreCenterTapUntil) return;
+      if (STRIDE_HUD_COMMON.nowMs() < ignoreCenterTapUntil) return;
       if (longPressConsumed) {
         longPressConsumed = false;
         return;
@@ -941,7 +950,7 @@
       applyCenterMode();
       if (actions && actions.setCenterView) actions.setCenterView(centerMode);
     });
-    syncHcHeaderAndAxis(resolveHcWindow(hrSamples, Date.now()));
+    syncHcHeaderAndAxis(resolveHcWindow(hrSamples, STRIDE_HUD_COMMON.nowMs()));
     applyCenterMode();
 
     updateSparkline([], 0, boardMaxKph, els.spdLine, els.spdArea, els.spdDot, 228, 64);
@@ -956,7 +965,7 @@
     var p = currentProfile;
     var s = STRIDE_HUD_COMMON.normalize(rawState);
     var g = (ctx && ctx.global) || {};
-    var now = Date.now();
+    var now = STRIDE_HUD_COMMON.nowMs();
 
     STRIDE_HUD_COMMON.updateHeader(els, s, g);
 
@@ -1018,14 +1027,17 @@
         hrSamples.push({ ts: now, bpm: s.pulseBpm });
         if (hrSamples.length > MAX_HR_SAMPLES) hrSamples.shift();
       }
-      var hrSparkVals = [];
-      for (var hi = 0; hi < hrSamples.length; hi++) {
-        if ((now - hrSamples[hi].ts) <= HR_SPARK_WINDOW_MS) {
-          hrSparkVals.push(hrSamples[hi].bpm);
+      if (centerMode === 'hr') {
+        var hrSparkVals = [];
+        for (var hi = 0; hi < hrSamples.length; hi++) {
+          if ((now - hrSamples[hi].ts) <= HR_SPARK_WINDOW_MS) {
+            hrSparkVals.push(hrSamples[hi].bpm);
+          }
         }
+        updateSparkline(hrSparkVals, 60, hrTracker.maxHr, els.hzLine, els.hzArea, null, 240, 52);
+      } else if (centerMode === 'hr_chart') {
+        updateHrZoneChart(hrSamples, now);
       }
-      updateSparkline(hrSparkVals, 60, hrTracker.maxHr, els.hzLine, els.hzArea, null, 240, 52);
-      updateHrZoneChart(hrSamples, now);
     }
     if (limitsChanged && !motionSparkUpdated) {
       updateSparkline(speedSamples, 0, boardMaxKph, els.spdLine, els.spdArea, els.spdDot, 228, 64);

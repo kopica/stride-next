@@ -34,7 +34,6 @@ class InMemoryConfigStore(
 
 class FakeHeartRateController(
     var devices: List<HeartRateDevice> = emptyList(),
-    var onDisconnectZero: (() -> Unit)? = null,
 ) : HeartRateController {
     override var available: Boolean = true
     override var scanning: Boolean = false
@@ -61,7 +60,6 @@ class FakeHeartRateController(
         this.currentBpm = 0
         this.battery = -1
         events += "disconnect"
-        onDisconnectZero?.invoke()
     }
 }
 
@@ -80,9 +78,16 @@ class FakeTreadmillBox(
     var startCalls: Int = 0
     var pauseCalls: Int = 0
     var endWorkoutCalls: Int = 0
+    var skipWarmupCalls: Int = 0
+    var skipCooldownCalls: Int = 0
+    var cycleFanCalls: Int = 0
+    var ackSafetyKeyCalls: Int = 0
+    var wakeBoardCalls: Int = 0
     var flightProvider: () -> List<FlightRecorder.Event> = { emptyList() }
     val stepSpeedCalls = mutableListOf<Double>()
     val setSpeedCalls = mutableListOf<Double>()
+    val setResumeSpeedCalls = mutableListOf<Double>()
+    val stepInclineCalls = mutableListOf<Double>()
     val setFanCalls = mutableListOf<Int>()
 
     override fun currentState(): EngineState = state
@@ -94,8 +99,8 @@ class FakeTreadmillBox(
         startCalls++
         state = state.copy(session = EngineSession.ACTIVE)
     }
-    override fun skipWarmup() {}
-    override fun skipCooldown() {}
+    override fun skipWarmup() { skipWarmupCalls++ }
+    override fun skipCooldown() { skipCooldownCalls++ }
     override fun pauseBelt() { pauseCalls++; state = state.copy(session = EngineSession.PAUSED) }
     override fun resumeBelt() { state = state.copy(session = EngineSession.ACTIVE) }
     override fun endWorkout() { endWorkoutCalls++; endedWithCooldownMs = lastCooldownMs; state = state.copy(session = EngineSession.SUMMARY) }
@@ -106,17 +111,24 @@ class FakeTreadmillBox(
         setSpeedCalls += kph
         state = state.copy(targetSpeedKph = kph, speedKph = kph)
     }
-    override fun setResumeSpeed(kph: Double) {}
-    override fun stepIncline(deltaPct: Double) {}
-    override fun cycleFan() {}
+    override fun setResumeSpeed(kph: Double) {
+        setResumeSpeedCalls += kph
+        state = state.copy(resumeKph = kph)
+    }
+    override fun stepIncline(deltaPct: Double) {
+        stepInclineCalls += deltaPct
+        val next = (state.targetInclinePct + deltaPct).coerceIn(state.minGrade, state.maxGrade)
+        state = state.copy(targetInclinePct = next, actualInclinePct = next)
+    }
+    override fun cycleFan() { cycleFanCalls++ }
     override fun setFan(level: Int) {
         val clamped = level.coerceIn(0, 4)
         setFanCalls += clamped
         state = state.copy(fanLevel = clamped)
     }
-    override fun ackSafetyKey() {}
+    override fun ackSafetyKey() { ackSafetyKeyCalls++ }
     override fun wakeState(): String = "awake"
-    override fun wakeBoard() {}
+    override fun wakeBoard() { wakeBoardCalls++ }
     override fun configureWorkout(warmupMs: Long, warmupKph: Double, cooldownMs: Long) {
         lastWarmupMs = warmupMs
         lastWarmupKph = warmupKph

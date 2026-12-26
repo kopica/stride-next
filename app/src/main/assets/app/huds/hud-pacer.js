@@ -21,12 +21,12 @@
   function setClassName(el, c) { STRIDE_HUD_COMMON.setClassName(el, c); }
 
   function mount(container, actions, ctx) {
-    var p = (ctx && ctx.appState && ctx.appState.activeProfile) || { name: 'Guest', color: '#39e0ff', unitSystem: 'metric', speedMode: 'speed' };
+    var p = (ctx && ctx.profile) || (ctx && ctx.appState && (ctx.appState.activeProfile || ctx.appState.guest)) || { name: 'Guest', color: '#39e0ff', unitSystem: 'metric', speedMode: 'speed' };
     currentProfile = p;
     hrTracker = STRIDE_HUD_COMMON.createHrTracker(p);
 
     var root = document.createElement('div');
-    root.className = 'hud-root pcr-v3';
+    root.className = 'hud-root';
     root.innerHTML =
       STRIDE_HUD_COMMON.headerHtml(p) +
 

@@ -30,12 +30,17 @@ var ORPHAN_REFS = [
   'stu-sp-watts'
 ];
 
-var ES6_RE = /\blet\s+|\bconst\s+|=>|`|\.includes\(|\.startsWith\(|\.endsWith\(|Object\.assign\b|Array\.from\b|\.find\(|\bPromise\b/;
+var ES6_RE = /\blet\s+|\bconst\s+|=>|`|\.includes\(|\.startsWith\(|\.endsWith\(|Object\.(assign|entries|values)\b|Array\.from\b|\.find\(|\bPromise\b|\?\.|\?\?|\.\.\.|\basync\b|\bawait\b|\bclass\s+|\.pad(Start|End)\(/;
 var CSS_BAD_RULES = [
   { label: 'gap', re: /(^|[;{\s])(row-|column-)?gap\s*:/i },
   { label: 'display: grid', re: /display\s*:\s*grid\b/i },
   { label: 'aspect-ratio', re: /aspect-ratio\s*:/i },
-  { label: 'scroll-snap-type', re: /scroll-snap-type\s*:/i }
+  { label: 'scroll-snap-type', re: /scroll-snap-type\s*:/i },
+  { label: 'backdrop-filter', re: /backdrop-filter\s*:/i },
+  { label: 'inset', re: /(^|[;{\s])inset\s*:/i },
+  { label: 'position: sticky', re: /position\s*:\s*sticky\b/i },
+  { label: 'overscroll-behavior', re: /overscroll-behavior/i },
+  { label: 'clamp/min/max()', re: /:\s*[^;]*(^|[\s,(])(clamp|min|max)\(/i }
 ];
 
 function walk(dir, out) {
@@ -52,6 +57,52 @@ function stripJsComments(code) {
   return code
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/(^|[^:\\])\/\/.*$/gm, '$1');
+}
+
+function stripJsCommentsAndStrings(code) {
+  var out = '';
+  var i = 0;
+  var n = code.length;
+  while (i < n) {
+    var ch = code[i];
+    var nx = i + 1 < n ? code[i + 1] : '';
+    if (ch === '/' && nx === '*') {
+      i += 2;
+      while (i < n && !(code[i] === '*' && code[i + 1] === '/')) {
+        if (code[i] === '\n') out += '\n';
+        i++;
+      }
+      i += 2;
+      out += ' ';
+      continue;
+    }
+    if (ch === '/' && nx === '/') {
+      i += 2;
+      while (i < n && code[i] !== '\n') i++;
+      continue;
+    }
+    if (ch === '\'' || ch === '"') {
+      var q = ch;
+      i++;
+      while (i < n) {
+        if (code[i] === '\\') {
+          i += 2;
+          continue;
+        }
+        if (code[i] === q) {
+          i++;
+          break;
+        }
+        if (code[i] === '\n') out += '\n';
+        i++;
+      }
+      out += ' ';
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
 }
 
 function stripCssComments(code) {
@@ -94,7 +145,7 @@ for (var ji = 0; ji < jsFiles.length; ji++) {
   } catch (e) {
     errors.push('[a] Syntax error in ' + jRel + ': ' + e.message);
   }
-  var cleanJs = stripJsComments(rawJs);
+  var cleanJs = stripJsCommentsAndStrings(rawJs);
   var es6Match = cleanJs.match(ES6_RE);
   if (es6Match) {
     errors.push('[a] ES6+ token "' + es6Match[0].trim() + '" in ' + jRel);
@@ -111,7 +162,7 @@ if (fs.existsSync(DEBUG_LAB_JS)) {
   } catch (e) {
     errors.push('[a] Syntax error in ' + labRel + ': ' + e.message);
   }
-  var labClean = stripJsComments(labRaw);
+  var labClean = stripJsCommentsAndStrings(labRaw);
   var labEs6 = labClean.match(ES6_RE);
   if (labEs6) {
     errors.push('[a] ES6+ token "' + labEs6[0].trim() + '" in ' + labRel);
@@ -154,6 +205,7 @@ var nonLangText = nonLangFiles.map(function (f) { return contents[f]; }).join('\
 
 var undefinedKeys = {};
 var tCallRe = /\bt\(\s*['"]([a-zA-Z0-9_]+)['"]/g;
+var keyPropRe = /\b(?:nameKey|descKey|titleKey|bodyKey)\s*:\s*['"]([a-zA-Z0-9_]+)['"]/g;
 for (var ni = 0; ni < nonLangFiles.length; ni++) {
   var srcNoComments = stripJsComments(contents[nonLangFiles[ni]]);
   var m;
@@ -161,6 +213,13 @@ for (var ni = 0; ni < nonLangFiles.length; ni++) {
     var key = m[1];
     if (!Object.prototype.hasOwnProperty.call(frDict, key) || !Object.prototype.hasOwnProperty.call(enDict, key)) {
       undefinedKeys[key] = true;
+    }
+  }
+  var km;
+  while ((km = keyPropRe.exec(srcNoComments)) !== null) {
+    var pKey = km[1];
+    if (!Object.prototype.hasOwnProperty.call(frDict, pKey) || !Object.prototype.hasOwnProperty.call(enDict, pKey)) {
+      undefinedKeys[pKey] = true;
     }
   }
 }

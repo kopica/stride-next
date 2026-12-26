@@ -206,32 +206,41 @@ class SafetyInvariantFuzzerTest {
             },
         )
 
-        engine.startPolling()
-        val workers = (1..4).map { id ->
-            Thread {
-                val r = Random(1000L + id)
-                try {
-                    repeat(250) {
-                        when (r.nextInt(10)) {
-                            0 -> engine.startWorkout()
-                            1 -> engine.pause()
-                            2 -> engine.resume()
-                            3 -> engine.stepSpeed(if (r.nextBoolean()) 0.5 else -0.5)
-                            4 -> engine.setSpeed(if (r.nextBoolean()) Double.NaN else 6.4)
-                            5 -> engine.stepIncline(if (r.nextBoolean()) 0.5 else -0.5)
-                            6 -> engine.cycleFan()
-                            7 -> engine.endWorkout(0L)
-                            8 -> engine.home()
-                            9 -> recorder.toJsonLines(32)
-                        }
-                    }
-                } catch (t: Throwable) {
-                    failure.compareAndSet(null, t)
-                }
-            }.apply { start() }
+        val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, t ->
+            failure.compareAndSet(null, t)
         }
-        workers.forEach { it.join(10_000L) }
-        engine.stop()
-        failure.get()?.let { throw it }
+        try {
+            engine.startPolling()
+            val workers = (1..4).map { id ->
+                Thread {
+                    val r = Random(1000L + id)
+                    try {
+                        repeat(250) {
+                            when (r.nextInt(10)) {
+                                0 -> engine.startWorkout()
+                                1 -> engine.pause()
+                                2 -> engine.resume()
+                                3 -> engine.stepSpeed(if (r.nextBoolean()) 0.5 else -0.5)
+                                4 -> engine.setSpeed(if (r.nextBoolean()) Double.NaN else 6.4)
+                                5 -> engine.stepIncline(if (r.nextBoolean()) 0.5 else -0.5)
+                                6 -> engine.cycleFan()
+                                7 -> engine.endWorkout(0L)
+                                8 -> engine.home()
+                                9 -> recorder.toJsonLines(32)
+                            }
+                        }
+                    } catch (t: Throwable) {
+                        failure.compareAndSet(null, t)
+                    }
+                }.apply { start() }
+            }
+            workers.forEach { it.join(10_000L) }
+            workers.forEach { org.junit.Assert.assertFalse("Worker thread hung", it.isAlive) }
+            engine.stop()
+            failure.get()?.let { throw it }
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(prevHandler)
+        }
     }
 }

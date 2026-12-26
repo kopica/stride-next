@@ -817,19 +817,19 @@
       limits = readBoardLimits(false);
       var steps = STRIDE_UNITS.speedStepsKph(lastProfile);
       var delta = sign * (isCoarse ? steps.coarse : steps.fine);
-      var base = (optimisticResumeKph != null && Date.now() < resumeLockUntil)
+      var base = (optimisticResumeKph != null && nowMs() < resumeLockUntil)
         ? optimisticResumeKph
         : (lastState.resumeKph || limits.minKph || 1.6);
       var next = base + delta;
       var lo = limits.minKph || 1.6;
-      var hi = limits.maxKph || 16.0;
+      var hi = limits.maxKph || 19.0;
       if (next < lo) next = lo;
       if (next > hi) next = hi;
       optimisticResumeKph = next;
-      resumeLockUntil = Date.now() + 500;
+      resumeLockUntil = nowMs() + 500;
       lastState.resumeKph = next;
       actions.setResumeSpeed(next);
-      if (resValEl) resValEl.textContent = STRIDE_UNITS.speedNumber(next, lastProfile);
+      if (resValEl) setText(resValEl, STRIDE_UNITS.speedNumber(next, lastProfile));
     }
 
     (STRIDE_TOUCH.tapInstant || STRIDE_TOUCH.tap)(cdOv.querySelector('[data-el="cdStop"]'), function () { actions.pause(); });
@@ -858,7 +858,7 @@
             t('belt_stopped') + ' · ' + STRIDE_UNITS.mmss(s.elapsedSec) + ' · ' + dist.value + ' ' + dist.unit);
           setText(resLblEl,
             t('resume_speed_note', { unit: STRIDE_UNITS.speedUnit(profile) }));
-          var shownResume = (optimisticResumeKph != null && Date.now() < resumeLockUntil)
+          var shownResume = (optimisticResumeKph != null && nowMs() < resumeLockUntil)
             ? optimisticResumeKph
             : s.resumeKph;
           setText(resValEl, STRIDE_UNITS.speedNumber(shownResume, profile));
@@ -894,13 +894,13 @@
     if (usbState === 'CONNECTED') {
       cachedBoardLimitsAt = 0;
       lastLimitsBoardOk = false;
-      fastLimitsUntil = Date.now() + FAST_LIMITS_WINDOW_MS;
+      fastLimitsUntil = nowMs() + FAST_LIMITS_WINDOW_MS;
     }
   }
 
   /** Reads hardware limits from the bridge with a short cache and instant refresh on USB/boardOk rising edge. */
   function readBoardLimits(force, boardOk) {
-    var now = Date.now();
+    var now = nowMs();
     var becameOk = (boardOk === true && !lastLimitsBoardOk);
     if (boardOk !== undefined) lastLimitsBoardOk = !!boardOk;
     var ttl = (now < fastLimitsUntil) ? FAST_LIMITS_TTL_MS : BOARD_LIMITS_TTL_MS;
@@ -911,11 +911,11 @@
       var rawMinKph = Number(raw.minKph);
       var minKph = (!isNaN(rawMinKph) && rawMinKph > 0) ? rawMinKph : 1.6;
       var rawMaxKph = Number(raw.maxKph);
-      var maxKph = (!isNaN(rawMaxKph) && rawMaxKph > minKph) ? rawMaxKph : Math.max(16.0, minKph + 1);
+      var maxKph = (!isNaN(rawMaxKph) && rawMaxKph > minKph) ? rawMaxKph : Math.max(19.0, minKph + 1);
       var rawMinG = Number(raw.minGrade);
-      var minGrade = (raw.minGrade != null && !isNaN(rawMinG)) ? rawMinG : 0.0;
+      var minGrade = (raw.minGrade != null && !isNaN(rawMinG)) ? rawMinG : -3.0;
       var rawMaxG = Number(raw.maxGrade);
-      var maxGrade = (raw.maxGrade != null && !isNaN(rawMaxG) && rawMaxG > minGrade) ? rawMaxG : (minGrade + 10.0);
+      var maxGrade = (raw.maxGrade != null && !isNaN(rawMaxG) && rawMaxG > minGrade) ? rawMaxG : Math.max(12.0, minGrade + 1.0);
       cachedBoardLimits = {
         minKph: minKph,
         maxKph: maxKph,

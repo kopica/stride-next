@@ -92,6 +92,11 @@ object AppConfigDefaults {
 
     private val HUD_ID_REGEX = Regex("^[a-z0-9][a-z0-9_-]{0,31}$")
     private val HEX_COLOR_REGEX = Regex("^#[0-9a-fA-F]{6}$")
+    private val WHITESPACE_REGEX = Regex("\\s+")
+    private val SLUG_REGEX = Regex("[^a-z0-9]+")
+    internal val PREF_KEY_REGEX = Regex("^[a-zA-Z0-9_-]{1,32}$")
+    const val MAX_HUD_PREF_HUDS = 16
+    const val MAX_HUD_PREF_KEYS = 32
 
     fun normalizeLanguage(raw: String?): String =
         if (raw?.trim()?.lowercase() == LANG_EN) LANG_EN else LANG_FR
@@ -158,7 +163,7 @@ object AppConfigDefaults {
     }
 
     fun normalizeName(raw: String?): String =
-        raw?.trim()?.replace(Regex("\\s+"), " ")?.take(MAX_NAME_LEN).orEmpty()
+        raw?.trim()?.replace(WHITESPACE_REGEX, " ")?.take(MAX_NAME_LEN).orEmpty()
 
     fun clampWarmupMin(v: Int): Int = v.coerceIn(MIN_WARMUP_MIN, MAX_WARMUP_MIN)
     fun clampCooldownMin(v: Int): Int = v.coerceIn(MIN_COOLDOWN_MIN, MAX_COOLDOWN_MIN)
@@ -186,7 +191,7 @@ object AppConfigDefaults {
                 }
             }
         }
-        return folded.replace(Regex("[^a-z0-9]+"), "_").trim('_').take(24).ifBlank { "walker" }
+        return folded.replace(SLUG_REGEX, "_").trim('_').take(24).ifBlank { "walker" }
     }
 
     fun freshId(name: String, taken: Set<String>): String {
@@ -567,22 +572,21 @@ data class UserProfile(
                     }
                 }
             }
-            val keyRe = Regex("^[a-zA-Z0-9_-]{1,32}$")
             for ((rawHudId, rawSub) in hudPrefsPatch) {
                 val hudKey = (rawHudId as? String)?.trim()?.lowercase().orEmpty()
                 if (!AppConfigDefaults.isValidHudId(hudKey)) continue
                 val subPatch = rawSub as? Map<*, *> ?: continue
-                if (hudKey !in mergedAll && mergedAll.size >= 16) continue
+                if (hudKey !in mergedAll && mergedAll.size >= AppConfigDefaults.MAX_HUD_PREF_HUDS) continue
                 @Suppress("UNCHECKED_CAST")
                 val targetSub = (mergedAll[hudKey] as? LinkedHashMap<String, Any?>) ?: LinkedHashMap()
                 for ((rk, rv) in subPatch) {
                     val k = (rk as? String)?.trim().orEmpty()
-                    if (!keyRe.matches(k)) continue
+                    if (!AppConfigDefaults.PREF_KEY_REGEX.matches(k)) continue
                     if (rv == null) {
                         targetSub.remove(k)
                         continue
                     }
-                    if (k !in targetSub && targetSub.size >= 16) continue
+                    if (k !in targetSub && targetSub.size >= AppConfigDefaults.MAX_HUD_PREF_KEYS) continue
                     val cleanVal: Any? = when (rv) {
                         is Boolean -> rv
                         is Int -> rv

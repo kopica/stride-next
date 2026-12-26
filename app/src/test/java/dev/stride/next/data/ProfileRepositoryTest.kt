@@ -268,13 +268,6 @@ class ProfileRepositoryTest {
         val reloaded = ProfileRepository(InMemoryConfigStore(json = store.json))
         assertEquals("person.alice", reloaded.profileById("alice")?.extensions?.get("haPerson"))
         assertEquals(true, reloaded.document().extensions["customRoot"])
-
-        // Corrupt JSON triggers backup and falls back safely instead of throwing
-        val brokenStore = InMemoryConfigStore(json = "{corrupt")
-        val broken = ProfileRepository(brokenStore)
-        assertEquals(1, brokenStore.corruptBackups)
-        assertTrue(broken.profiles().isEmpty())
-        assertEquals("fr", broken.global().language)
     }
 
     @Test

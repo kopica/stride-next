@@ -17,7 +17,7 @@
 (function (global) {
   'use strict';
 
-  var TICK_COUNT = 29;
+  var RULER_HOLD_MS = 500;
   var SAMPLE_MS = 2000;
   var MAX_SAMPLES = 10800; // 6 hours at 0.5 Hz
   var HR_GAP_MS = 16000;
@@ -28,6 +28,10 @@
   var HC_H = 200;
   var SP_COMB_H = 200;
   var SP_SUB_H = 76;
+  var UNI_W = 860;
+  var UNI_X_MAX = 846;
+  var UNI_HR_H = 180;
+  var UNI_MOT_H = 104;
 
   var ZONE_PALETTES = {
     3: ['#2D8CFF', '#22C55E', '#EF4444'],
@@ -48,7 +52,7 @@
   var overlays = null;
   var hrTracker = null;
   var currentProfile = null;
-  var limits = { minKph: 1.6, maxKph: 16.0, minGrade: 0.0, maxGrade: 10.0 };
+  var limits = { minKph: 1.6, maxKph: 19.0, minGrade: -3.0, maxGrade: 12.0 };
   var lastLimitsSig = '';
 
   var leftPage = 0;   // 0: zones, 1: hr curve
@@ -57,6 +61,11 @@
   var hcTimeMode = 'zone'; // 'zone' | 'session'
   var spRange = '10m';
 
+  var uniMode = 0; // 0: dual cards, 1: unified panoramic card
+  var uniSeries = { spd: true, inc: true, pwr: false };
+  var uniRange = '10m';
+  var uniScale = 'max'; // 'max' | 'auto'
+
   var sessionStartAt = 0;
   var lastSampleAt = 0;
   var hrSamples = [];
@@ -64,6 +73,15 @@
 
   var elevGainM = 0;
   var lastElevDistM = null;
+
+  var topSlots = null;
+  var topSlotIdx = [0, 0, 0, 0, 0];
+  var topSlotLastId = ['', '', '', '', ''];
+  var wattSum = 0;
+  var wattCount = 0;
+  var splitUnitIdx = 0;
+  var splitStartDistM = 0;
+  var splitStartSec = 0;
 
   var zoneStintIdx = -1;
   var zoneStintSec = 0;
@@ -75,70 +93,41 @@
   var longPressConsumed = false;
   var longPressGroup = null;
 
+  var rulerClears = [];
+  var lastRulerImp = null;
   var lastIncQuant = -1;
   var lastSpdQuant = -1;
   var lastHcAreaSig = '';
+  var lastUniAreaSig = '';
   var lastRenderArgs = null;
 
-  // Crisp inline vector icons (colored functional accents inside dark circular badges)
-  var ICO_ROUTE =
-    '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#a78bfa" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
-      '<circle cx="6" cy="19" r="2.2"></circle>' +
-      '<path d="M8.5 19H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.5"></path>' +
-      '<circle cx="18" cy="5" r="2.2"></circle>' +
-    '</svg>';
-  var ICO_CLOCK =
-    '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#2dd4bf" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
-      '<circle cx="12" cy="13" r="8"></circle>' +
-      '<path d="M12 9v4l2.5 2"></path>' +
-      '<path d="M9 2.5h6"></path>' +
-    '</svg>';
-  var ICO_PACE =
-    '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#60a5fa" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
-      '<path d="M12 14l4-4"></path>' +
-      '<path d="M3.34 19a10 10 0 1 1 17.32 0"></path>' +
-    '</svg>';
-  var ICO_FLAME =
-    '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#fbbf24" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
-      '<path d="M12 2c.5 3.5-2 5.5-2 8.5 0 1.4 1.1 2.5 2.5 2.5S15 11.9 15 10.5c0-1 .4-2 1-2.8 1.9 1.6 3 4 3 6.8A7 7 0 1 1 5 14.5C5 10.2 8.2 5.8 12 2z"></path>' +
-    '</svg>';
-  var ICO_MOUNTAIN =
-    '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
-      '<path d="m3 19 6-11 4 6 3-4 5 9z"></path>' +
-    '</svg>';
-  var ICO_ECG =
-    '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#f43f5e" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">' +
-      '<polyline points="2 12 6 12 9 5 13 19 16 12 22 12"></polyline>' +
-    '</svg>';
+  var MOTION_GAP_MS = 6000;
+  var ICO_M = (global.STRIDE_STUDIO_METRICS && global.STRIDE_STUDIO_METRICS.ICONS) || {};
+  var ICO_ECG = ICO_M.ecg || '';
   var ICO_HEART_SM =
     '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" stroke="none">' +
       '<path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>' +
     '</svg>';
-  var ICO_GAUGE_HEAD =
-    '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="#cfd4dc" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
-      '<path d="M12 14l4-4"></path>' +
-      '<path d="M3.34 19a10 10 0 1 1 17.32 0"></path>' +
-    '</svg>';
-  var ICO_BOLT_HEAD =
-    '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#cfd4dc" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
-      '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>' +
-    '</svg>';
+  var ICO_GAUGE_HEAD = ICO_M.pace || '';
+  var ICO_BOLT_HEAD = ICO_M.bolt || '';
   var ICO_RANGE_CLOCK =
     '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">' +
       '<circle cx="12" cy="12" r="9"></circle>' +
       '<path d="M12 7v5l3 2"></path>' +
     '</svg>';
-  var ICO_COOLDOWN =
-    '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
-      '<path d="M12 2v20"></path>' +
-      '<path d="M3.34 7l17.32 10"></path>' +
-      '<path d="M20.66 7L3.34 17"></path>' +
-      '<path d="M9.5 4.5L12 7l2.5-2.5"></path>' +
-      '<path d="M9.5 19.5L12 17l2.5 2.5"></path>' +
-      '<path d="M4.5 10.5L7.5 9.4l-.8-3.1"></path>' +
-      '<path d="M19.5 13.5l-3 1.1.8 3.1"></path>' +
-      '<path d="M17.3 6.3l-.8 3.1 3 1.1"></path>' +
-      '<path d="M6.7 17.7l.8-3.1-3-1.1"></path>' +
+  var ICO_EXPAND =
+    '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
+      '<polyline points="15 3 21 3 21 9"></polyline>' +
+      '<polyline points="9 21 3 21 3 15"></polyline>' +
+      '<line x1="21" y1="3" x2="14" y2="10"></line>' +
+      '<line x1="3" y1="21" x2="10" y2="14"></line>' +
+    '</svg>';
+  var ICO_COLLAPSE =
+    '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
+      '<polyline points="4 14 10 14 10 20"></polyline>' +
+      '<polyline points="20 10 14 10 14 4"></polyline>' +
+      '<line x1="14" y1="10" x2="21" y2="3"></line>' +
+      '<line x1="3" y1="21" x2="10" y2="14"></line>' +
     '</svg>';
 
   function t(k, vars) { return global.STRIDE_I18N.t(k, vars); }
@@ -151,34 +140,36 @@
   function setClassName(el, c) { STRIDE_HUD_COMMON.setClassName(el, c); }
   function toggleClass(el, c, on) { STRIDE_HUD_COMMON.toggleClass(el, c, on); }
 
-  function hasProfileCooldown(profile) {
-    if (profile && profile.workout && profile.workout.cooldownMin != null) {
-      return Number(profile.workout.cooldownMin) > 0;
-    }
-    return true;
-  }
-
   function formatLimitNum(v) {
     return (Math.floor(v) === v) ? String(v) : v.toFixed(1);
   }
 
+  function formatScaleNum(v) {
+    var r = Math.round(v * 10) / 10;
+    if (Math.abs(r - Math.round(r)) < 0.15) return String(Math.round(r));
+    return r.toFixed(1);
+  }
+
+  function gradeBounds() {
+    var rawMin = Number(limits.minGrade);
+    var minG = (limits.minGrade != null && !isNaN(rawMin)) ? rawMin : -3.0;
+    var rawMax = Number(limits.maxGrade);
+    var maxG = (limits.maxGrade != null && !isNaN(rawMax) && rawMax > minG) ? rawMax : Math.max(12.0, minG + 1.0);
+    return { minG: minG, maxG: maxG };
+  }
+
   function syncLimitsDom(p) {
     if (!els) return;
-    var maxSpdDisp = Math.round(STRIDE_UNITS.kphToDisplay(limits.maxKph, p));
+    var maxSpdExact = STRIDE_UNITS.kphToDisplay(Math.max(2, Number(limits.maxKph) || 19), p);
+    var maxSpdDisp = Math.round(maxSpdExact);
     var midSpdDisp = Math.round(maxSpdDisp * 0.5);
-    var maxGradeVal = Number(limits.maxGrade) || 10;
-    var minGradeVal = Number(limits.minGrade) || 0;
-    var midGradeVal = Math.round(((maxGradeVal + minGradeVal) * 0.5) * 10) / 10;
-    var maxGradeLbl = formatLimitNum(maxGradeVal);
-    var minGradeLbl = formatLimitNum(minGradeVal);
-    var midGradeLbl = formatLimitNum(midGradeVal);
-    if (els.incRulerMax) els.incRulerMax.textContent = t('stu_max_short') + ' ' + maxGradeLbl + '%';
-    if (els.spdRulerMax) els.spdRulerMax.textContent = t('stu_max_short') + ' ' + maxSpdDisp;
-    if (els.ySpdTop) els.ySpdTop.textContent = String(maxSpdDisp);
+    var gb = gradeBounds();
+    var midGradeVal = Math.round(((gb.maxG + gb.minG) * 0.5) * 10) / 10;
+    if (els.ySpdTop) els.ySpdTop.textContent = formatScaleNum(maxSpdExact);
     if (els.ySpdMid) els.ySpdMid.textContent = String(midSpdDisp);
-    if (els.yIncTop) els.yIncTop.textContent = maxGradeLbl + '%';
-    if (els.yIncMid) els.yIncMid.textContent = midGradeLbl + '%';
-    if (els.yIncBot) els.yIncBot.textContent = minGradeLbl + '%';
+    if (els.yIncTop) els.yIncTop.textContent = formatScaleNum(gb.maxG) + '%';
+    if (els.yIncMid) els.yIncMid.textContent = formatLimitNum(midGradeVal) + '%';
+    if (els.yIncBot) els.yIncBot.textContent = formatLimitNum(gb.minG) + '%';
   }
 
   function studioPalette(count) {
@@ -220,53 +211,345 @@
     return b[idx - 1] + '-' + b[idx];
   }
 
-  function buildTicksHtml() {
-    var out = '';
-    for (var i = 0; i < TICK_COUNT; i++) {
-      out += '<div class="stu-tick"></div>';
+  function clearRulerTimers() {
+    for (var i = 0; i < rulerClears.length; i++) {
+      try { rulerClears[i](); } catch (e) {}
     }
-    return out;
+    rulerClears = [];
   }
 
-  function updateRuler(tickNodes, pillNode, valNode, upZone, downZone, frac, valText, isLeft, prevQuant) {
+  function studioSpeedTapStepKph(p) {
+    return STRIDE_UNITS.displayToKph(STRIDE_UNITS.isImperial(p) ? 0.2 : 0.5, p);
+  }
+
+  function buildRulerScaleData(lo, hi, isSpeed) {
+    if (hi <= lo) hi = lo + 10;
+    var span = hi - lo;
+    var minorStep = span <= 12.5 ? 0.5 : (span <= 25 ? 1 : 2);
+    var majorStep;
+    if (isSpeed) {
+      majorStep = hi <= 13 ? 1 : (hi <= 26 ? 2 : 5);
+    } else {
+      majorStep = span <= 12 ? 1 : (span <= 25 ? 2 : 5);
+    }
+
+    var majors = [lo];
+    var mStart = Math.ceil((lo + 0.001) / majorStep) * majorStep;
+    var hasZero = (Math.abs(lo) < 0.05);
+    var minGap = majorStep * 0.45;
+    for (var mv = mStart; mv < hi - 0.001; mv += majorStep) {
+      if ((mv - lo) >= minGap && (hi - mv) >= minGap) {
+        majors.push(mv);
+        if (Math.abs(mv) < 0.05) hasZero = true;
+      }
+    }
+    if (lo < -0.05 && hi > 0.05 && !hasZero) {
+      if ((0 - lo) >= minGap && (hi - 0) >= minGap) {
+        majors.push(0);
+        majors.sort(function (a, b) { return a - b; });
+      }
+    }
+    majors.push(hi);
+
+    function isMajorVal(v) {
+      for (var mi = 0; mi < majors.length; mi++) {
+        if (Math.abs(v - majors[mi]) < 0.06) return true;
+      }
+      return false;
+    }
+
+    var ticksHtml = '';
+    var firstAligned = Math.ceil((lo - 0.001) / minorStep) * minorStep;
+    if (Math.abs(firstAligned - lo) > 0.01) {
+      ticksHtml += '<div class="stu-rtick major" style="bottom:0%"></div>';
+    }
+    var stepIdx = 0;
+    var lastAddedHi = false;
+    while (true) {
+      var tv = firstAligned + stepIdx * minorStep;
+      if (tv > hi + 0.001) break;
+      if (tv > hi) tv = hi;
+      if (Math.abs(tv - hi) < 0.01) lastAddedHi = true;
+      var tPct = clamp(((tv - lo) / span) * 100, 0, 100);
+      ticksHtml += '<div class="stu-rtick' + (isMajorVal(tv) ? ' major' : '') + '" style="bottom:' + tPct.toFixed(2) + '%"></div>';
+      stepIdx++;
+      if (stepIdx > 120) break;
+    }
+    if (!lastAddedHi) {
+      ticksHtml += '<div class="stu-rtick major" style="bottom:100%"></div>';
+    }
+
+    var numsHtml = '';
+    for (var ni = 0; ni < majors.length; ni++) {
+      var nPct = clamp(((majors[ni] - lo) / span) * 100, 0, 100);
+      numsHtml += '<div class="stu-rnum" style="bottom:' + nPct.toFixed(2) + '%">' + esc(formatScaleNum(majors[ni])) + '</div>';
+    }
+
+    return { html: ticksHtml + numsHtml, lo: lo, hi: hi };
+  }
+
+  function rebuildRulerScales(p) {
+    if (!els || !els.incScale || !els.spdScale) return;
+    lastRulerImp = STRIDE_UNITS.isImperial(p);
+    var gb = gradeBounds();
+    var incData = buildRulerScaleData(gb.minG, gb.maxG, false);
+    els.incScale.innerHTML = incData.html;
+
+    var hiSpd = STRIDE_UNITS.kphToDisplay(Math.max(2, Number(limits.maxKph) || 19), p);
+    var spdData = buildRulerScaleData(0, hiSpd, true);
+    els.spdScale.innerHTML = spdData.html;
+
+    lastIncQuant = -1;
+    lastSpdQuant = -1;
+    syncLimitsDom(p);
+  }
+
+  function updateRulerPos(needleEl, pillEl, frac, prevQuant) {
     var clamped = clamp(frac, 0, 1);
     var quant = Math.round(clamped * 200);
-    setText(valNode, valText);
     if (quant === prevQuant) return prevQuant;
-
-    var posPct = clamp(clamped * 100, 18, 82);
-    var pctStr = posPct.toFixed(1) + '%';
-    setStyle(pillNode, 'bottom', pctStr);
-    setStyle(upZone, 'bottom', pctStr);
-    setStyle(downZone, 'height', pctStr);
-
-    var fIdx = clamped * (TICK_COUNT - 1);
-    for (var i = 0; i < tickNodes.length; i++) {
-      var d = Math.abs(i - fIdx);
-      var node = tickNodes[i];
-      if (d <= 0.5) {
-        setStyle(node, 'width', '60px');
-        setStyle(node, 'height', '3.5px');
-        setStyle(node, 'backgroundColor', '#ffffff');
-        setStyle(node, 'boxShadow', '0 0 10px rgba(255,255,255,0.65)');
-      } else if (d < 3.5) {
-        var w = Math.round(24 + 32 * Math.exp(-d * d / 2.8));
-        var h = d < 1.5 ? 2.5 : 2;
-        var a = 0.40 + 0.48 * Math.exp(-d * d / 3.0);
-        setStyle(node, 'width', w + 'px');
-        setStyle(node, 'height', h + 'px');
-        setStyle(node, 'backgroundColor', 'rgba(255,255,255,' + a.toFixed(2) + ')');
-        setStyle(node, 'boxShadow', 'none');
-      } else {
-        setStyle(node, 'width', (i % 5 === 0) ? '32px' : '22px');
-        setStyle(node, 'height', '1.5px');
-        setStyle(node, 'backgroundColor', (i % 5 === 0) ? 'rgba(255,255,255,0.52)' : 'rgba(255,255,255,0.34)');
-        setStyle(node, 'boxShadow', 'none');
-      }
-      if (isLeft) setStyle(node, 'marginRight', '0');
-      else setStyle(node, 'marginLeft', '0');
-    }
+    var pct = (clamped * 100).toFixed(1) + '%';
+    setStyle(needleEl, 'bottom', pct);
+    setStyle(pillEl, 'bottom', pct);
     return quant;
+  }
+
+  function bindRulerTrack(hitEl, trackEl, pillEl, targetEl, targetLblEl, isSpeed, actions) {
+    if (!hitEl || !trackEl) return;
+    var holdTimer = null;
+    var jumpTimer = null;
+    var startX = 0;
+    var startY = 0;
+    var tracking = false;
+    var canceled = false;
+    var firedHold = false;
+    var handledTouch = false;
+    var pressTarget = null;
+
+    function clearHold() {
+      if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+    }
+    function cancelAll() {
+      clearHold();
+      if (jumpTimer) { clearTimeout(jumpTimer); jumpTimer = null; }
+      tracking = false;
+      canceled = true;
+      trackEl.classList.remove('down');
+      if (targetEl) {
+        targetEl.classList.remove('holding');
+        targetEl.classList.remove('jumped');
+      }
+    }
+    rulerClears.push(cancelAll);
+
+    function clientYToRectY(clientY) {
+      var vh = global.innerHeight || 0;
+      var refEl = (els && els.root) ? els.root : (global.document && global.document.body);
+      if (refEl && vh > 0) {
+        var rRect = refEl.getBoundingClientRect();
+        if (rRect && rRect.height > 0 && Math.abs(rRect.height - vh) > 2) {
+          return clientY * (rRect.height / vh);
+        }
+      }
+      return clientY;
+    }
+
+    function yToTarget(clientY) {
+      var rect = trackEl.getBoundingClientRect();
+      var rectY = clientYToRectY(clientY);
+      var frac = clamp((rect.bottom - rectY) / Math.max(1, rect.height), 0, 1);
+      if (isSpeed) {
+        var maxDisp = STRIDE_UNITS.kphToDisplay(Math.max(2, Number(limits.maxKph) || 19), currentProfile);
+        var minDisp = STRIDE_UNITS.kphToDisplay(Number(limits.minKph) || 1.6, currentProfile);
+        var stepDisp = STRIDE_UNITS.isImperial(currentProfile) ? 0.2 : 0.5;
+        var snappedS = clamp(Math.round((frac * maxDisp) / stepDisp) * stepDisp, minDisp, maxDisp);
+        var targetKph = clamp(
+          STRIDE_UNITS.displayToKph(snappedS, currentProfile),
+          Number(limits.minKph) || 1.6,
+          Number(limits.maxKph) || 19
+        );
+        return {
+          value: targetKph,
+          frac: clamp(snappedS / Math.max(0.5, maxDisp), 0, 1),
+          label: '\u2192 ' + snappedS.toFixed(1)
+        };
+      }
+      var gb = gradeBounds();
+      var snappedG = clamp(Math.round((gb.minG + frac * (gb.maxG - gb.minG)) * 2) / 2, gb.minG, gb.maxG);
+      return {
+        value: snappedG,
+        frac: clamp((snappedG - gb.minG) / (gb.maxG - gb.minG), 0, 1),
+        label: '\u2192 ' + snappedG.toFixed(1) + '%'
+      };
+    }
+
+    function startPress(x, y) {
+      if (global.STRIDE_TOUCH && global.STRIDE_TOUCH.justWoke && global.STRIDE_TOUCH.justWoke()) return;
+      if (lastRenderArgs && lastRenderArgs.s && (!lastRenderArgs.s.isMoving || lastRenderArgs.s.awaitingStart || lastRenderArgs.s.dmk)) return;
+      clearHold();
+      startX = x;
+      startY = y;
+      tracking = true;
+      canceled = false;
+      firedHold = false;
+      pressTarget = yToTarget(y);
+      trackEl.classList.add('down');
+      if (targetEl && targetLblEl) {
+        setStyle(targetEl, 'bottom', (pressTarget.frac * 100).toFixed(1) + '%');
+        setText(targetLblEl, pressTarget.label);
+        targetEl.classList.remove('jumped');
+        targetEl.classList.add('holding');
+      }
+      holdTimer = setTimeout(function () {
+        holdTimer = null;
+        if (!tracking || canceled || !pressTarget) return;
+        if (lastRenderArgs && lastRenderArgs.s && (!lastRenderArgs.s.isMoving || lastRenderArgs.s.awaitingStart || lastRenderArgs.s.dmk)) {
+          cancelAll();
+          return;
+        }
+        firedHold = true;
+        if (targetEl) {
+          targetEl.classList.remove('holding');
+          targetEl.classList.add('jumped');
+          if (jumpTimer) clearTimeout(jumpTimer);
+          jumpTimer = setTimeout(function () {
+            jumpTimer = null;
+            targetEl.classList.remove('jumped');
+          }, 320);
+        }
+        if (!actions) return;
+        if (isSpeed) {
+          actions.setSpeed(Math.round(pressTarget.value * 100) / 100);
+        } else if (actions.setIncline) {
+          actions.setIncline(pressTarget.value);
+        } else {
+          var cur = (lastRenderArgs && lastRenderArgs.s) ? lastRenderArgs.s.targetInclinePct : 0;
+          var delta = Math.round((pressTarget.value - cur) * 10) / 10;
+          if (delta !== 0) actions.stepIncline(delta);
+        }
+      }, RULER_HOLD_MS);
+    }
+
+    function movePress(x, y) {
+      if (!tracking || canceled) return;
+      var dx = x - startX;
+      var dy = y - startY;
+      if (dx * dx + dy * dy > 576) {
+        clearHold();
+        canceled = true;
+        tracking = false;
+        trackEl.classList.remove('down');
+        if (targetEl) targetEl.classList.remove('holding');
+      }
+    }
+
+    function endPress() {
+      clearHold();
+      var shouldTap = tracking && !canceled && !firedHold;
+      tracking = false;
+      trackEl.classList.remove('down');
+      if (targetEl) targetEl.classList.remove('holding');
+      if (shouldTap && actions && pillEl) {
+        if (global.STRIDE_TOUCH && global.STRIDE_TOUCH.justWoke && global.STRIDE_TOUCH.justWoke()) return;
+        if (lastRenderArgs && lastRenderArgs.s && (!lastRenderArgs.s.isMoving || lastRenderArgs.s.awaitingStart || lastRenderArgs.s.dmk)) return;
+        var pRect = pillEl.getBoundingClientRect();
+        var refMid = pRect.top + pRect.height * 0.5;
+        if (lastRenderArgs && lastRenderArgs.s) {
+          var tRect = trackEl.getBoundingClientRect();
+          if (isSpeed) {
+            var maxK = Math.max(2, Number(limits.maxKph) || 19);
+            var tKph = lastRenderArgs.s.targetSpeedKph || lastRenderArgs.s.speedKph;
+            if (Math.abs(tKph - lastRenderArgs.s.speedKph) >= 0.3) {
+              refMid = tRect.bottom - clamp(tKph / maxK, 0, 1) * tRect.height;
+            }
+          } else {
+            var gb2 = gradeBounds();
+            var tG = lastRenderArgs.s.targetInclinePct;
+            if (Math.abs(tG - lastRenderArgs.s.inclinePct) >= 0.3) {
+              refMid = tRect.bottom - clamp((tG - gb2.minG) / Math.max(0.5, gb2.maxG - gb2.minG), 0, 1) * tRect.height;
+            }
+          }
+        }
+        var tapY = clientYToRectY(startY);
+        if (tapY < refMid - 6) {
+          if (isSpeed) actions.stepSpeed(studioSpeedTapStepKph(currentProfile));
+          else actions.stepIncline(0.5);
+        } else if (tapY > refMid + 6) {
+          if (isSpeed) actions.stepSpeed(-studioSpeedTapStepKph(currentProfile));
+          else actions.stepIncline(-0.5);
+        }
+      }
+    }
+
+    hitEl.addEventListener('touchstart', function (e) {
+      handledTouch = true;
+      var list = e.targetTouches || e.touches;
+      var pt = list && list[0];
+      if (!pt || (list && list.length > 1)) {
+        clearHold();
+        canceled = true;
+        tracking = false;
+        trackEl.classList.remove('down');
+        if (targetEl) targetEl.classList.remove('holding');
+        return;
+      }
+      startPress(pt.clientX, pt.clientY);
+    }, { passive: true });
+    hitEl.addEventListener('touchmove', function (e) {
+      var list = e.targetTouches || e.touches;
+      var pt = list && list[0];
+      if (pt) movePress(pt.clientX, pt.clientY);
+    }, { passive: true });
+    hitEl.addEventListener('touchend', function (e) {
+      e.preventDefault();
+      endPress();
+    }, { passive: false });
+    hitEl.addEventListener('touchcancel', function () {
+      clearHold();
+      canceled = true;
+      tracking = false;
+      trackEl.classList.remove('down');
+      if (targetEl) targetEl.classList.remove('holding');
+    });
+    hitEl.addEventListener('mousedown', function (e) {
+      if (handledTouch) return;
+      startPress(e.clientX, e.clientY);
+    });
+    hitEl.addEventListener('mousemove', function (e) {
+      if (handledTouch || !tracking) return;
+      movePress(e.clientX, e.clientY);
+    });
+    hitEl.addEventListener('mouseup', function () {
+      if (handledTouch) return;
+      endPress();
+    });
+    hitEl.addEventListener('mouseleave', function () {
+      if (handledTouch) return;
+      clearHold();
+      canceled = true;
+      tracking = false;
+      trackEl.classList.remove('down');
+      if (targetEl) targetEl.classList.remove('holding');
+    });
+  }
+
+  function applyCardioGlow(el, activeCol, hasZone, isCard) {
+    if (!el) return;
+    var HZ = global.STRIDE_HR_ZONES;
+    if (hasZone) {
+      setStyle(el, 'borderColor', HZ.hexToRgba(activeCol, isCard ? 0.46 : 0.50));
+      setStyle(
+        el,
+        'boxShadow',
+        (isCard
+          ? '0 16px 36px rgba(0, 0, 0, 0.45), '
+          : ('inset 0 0 22px ' + HZ.hexToRgba(activeCol, 0.12) + ', ')) +
+        '0 0 26px ' + HZ.hexToRgba(activeCol, 0.26)
+      );
+    } else {
+      setStyle(el, 'borderColor', isCard ? 'rgba(255, 255, 255, 0.08)' : 'rgba(255, 255, 255, 0.06)');
+      setStyle(el, 'boxShadow', isCard ? '0 16px 36px rgba(0, 0, 0, 0.45)' : 'none');
+    }
   }
 
   function rangeLabel(key) {
@@ -285,6 +568,50 @@
       '</button>';
   }
 
+  function scaleLabel(key) {
+    return t(key === 'auto' ? 'stu_scale_auto' : 'stu_scale_max');
+  }
+
+  function parseUniSeries(raw) {
+    var out = { spd: false, inc: false, pwr: false };
+    var count = 0;
+    if (typeof raw === 'string' && raw) {
+      var parts = raw.split(',');
+      for (var i = 0; i < parts.length; i++) {
+        var k = parts[i].replace(/^\s+|\s+$/g, '');
+        if ((k === 'spd' || k === 'inc' || k === 'pwr') && !out[k]) {
+          out[k] = true;
+          count++;
+        }
+      }
+    }
+    if (!count) {
+      out.spd = true;
+      out.inc = true;
+      out.pwr = false;
+    }
+    return out;
+  }
+
+  function serializeUniSeries(obj) {
+    var order = ['spd', 'inc', 'pwr'];
+    var out = [];
+    for (var i = 0; i < order.length; i++) {
+      if (obj && obj[order[i]]) out.push(order[i]);
+    }
+    return out.length ? out.join(',') : 'spd,inc';
+  }
+
+  function countUniSeries(obj) {
+    var n = 0;
+    if (obj) {
+      if (obj.spd) n++;
+      if (obj.inc) n++;
+      if (obj.pwr) n++;
+    }
+    return n;
+  }
+
   function readStudioPrefs(profile) {
     var ext = profile && profile.extensions;
     var all = ext && ext.hudPrefs;
@@ -294,7 +621,11 @@
       rightPage: (saved.rightPage === 1 || saved.rightPage === 2) ? saved.rightPage : 0,
       hrRange: (saved.hrRange === '30m' || saved.hrRange === 'all') ? saved.hrRange : '10m',
       spRange: (saved.spRange === '30m' || saved.spRange === 'all') ? saved.spRange : '10m',
-      hcTimeMode: (saved.hcTimeMode === 'session') ? 'session' : 'zone'
+      hcTimeMode: (saved.hcTimeMode === 'session') ? 'session' : 'zone',
+      uniMode: (saved.uniMode === 1 || saved.uniMode === true) ? 1 : 0,
+      uniSeries: parseUniSeries(saved.uniSeries),
+      uniRange: (saved.uniRange === '30m' || saved.uniRange === 'all') ? saved.uniRange : '10m',
+      uniScale: (saved.uniScale === 'auto') ? 'auto' : 'max'
     };
   }
 
@@ -307,21 +638,24 @@
       var txt = pillTextColor(col);
       out +=
         '<div class="stu-zslot" data-stuzslot="' + i + '">' +
-          '<div class="stu-zcaret" data-stuzcaret="' + i + '"></div>' +
+          '<div class="stu-zcaret"></div>' +
           '<div class="stu-zpill" data-stuzpill="' + i + '" style="background:' + col + ';color:' + txt + '">' +
             '<span data-stuztxt="' + i + '">' + esc(z.z) + '</span>' +
           '</div>' +
-          '<div class="stu-zdot" data-stuzdot="' + i + '" style="background:' + col + '"></div>' +
+          '<div class="stu-zdot" style="background:' + col + '"></div>' +
         '</div>';
     }
     return out;
   }
 
-  function buildHrChartParts() {
+  function buildHrChartParts(opts) {
+    var H = opts.H;
+    var xMax = opts.xMax;
+    var pfx = opts.pfx;
     var zones = hrTracker.zones;
     var bounds = hrTracker.bounds;
     var n = zones.length;
-    var bandH = HC_H / Math.max(1, n);
+    var bandH = H / Math.max(1, n);
     var segBarHtml = '';
     var locks = '';
     var dividers = '';
@@ -331,14 +665,14 @@
 
     for (var i = 0; i < n; i++) {
       var col = studioZoneColor(i);
-      var yTop = HC_H - (i + 1) * bandH;
-      locks += '<rect data-stuhclock="' + i + '" x="1.5" y="' + (yTop + 1.5).toFixed(2) + '" width="' + (PLOT_X_MAX - 3) +
+      var yTop = H - (i + 1) * bandH;
+      locks += '<rect data-' + pfx + 'lock="' + i + '" x="1.5" y="' + (yTop + 1.5).toFixed(2) + '" width="' + (xMax - 3) +
         '" height="' + Math.max(2, bandH - 3).toFixed(2) + '" rx="3" ry="3" fill="none" stroke="' + col +
         '" stroke-width="1.5" stroke-dasharray="6 4" opacity="0"/>';
 
-      var midPct = (((yTop + bandH * 0.5) / HC_H) * 100).toFixed(2);
+      var midPct = (((yTop + bandH * 0.5) / H) * 100).toFixed(2);
       zLbls +=
-        '<div class="stu-hc-zlbl" data-stuhczlbl="' + i + '" style="top:' + midPct + '%">' +
+        '<div class="stu-hc-zlbl" data-' + pfx + 'zlbl="' + i + '" style="top:' + midPct + '%">' +
           esc(t('stu_zone_word') + ' ' + zones[i].z) +
         '</div>';
 
@@ -348,33 +682,45 @@
       gradStops += '<stop offset="' + s1.toFixed(2) + '%" stop-color="' + col + '"/>';
     }
 
-    // Horizontal distribution bar & vertical right gauge ordered highest zone -> lowest zone
     for (var d = n - 1; d >= 0; d--) {
       var dCol = studioZoneColor(d);
       segBarHtml +=
-        '<div class="stu-seg" data-stuhcseg="' + d + '" style="display:none;background:' + dCol + '">' +
-          '<span class="stu-seg-p" data-stuhcsegp="' + d + '"></span>' +
-          '<span class="stu-seg-t" data-stuhcsegt="' + d + '"></span>' +
+        '<div class="stu-seg" data-' + pfx + 'seg="' + d + '" style="display:none;background:' + dCol + '">' +
+          '<span class="stu-seg-p" data-' + pfx + 'segp="' + d + '"></span>' +
+          '<span class="stu-seg-t" data-' + pfx + 'segt="' + d + '"></span>' +
         '</div>';
       velevSegs +=
-        '<div class="stu-velev-seg" data-stuvelevseg="' + d + '" style="background:' + dCol + '"></div>';
+        '<div class="stu-velev-seg" data-' + pfx + 'velevseg="' + d + '" style="background:' + dCol + '"></div>';
     }
 
     for (var b = 0; b < bounds.length; b++) {
-      var yLine = HC_H - (b + 1) * bandH;
-      dividers += '<line x1="0" y1="' + yLine.toFixed(2) + '" x2="' + PLOT_X_MAX + '" y2="' + yLine.toFixed(2) +
+      var yLine = H - (b + 1) * bandH;
+      dividers += '<line x1="0" y1="' + yLine.toFixed(2) + '" x2="' + xMax + '" y2="' + yLine.toFixed(2) +
         '" stroke="rgba(255,255,255,0.12)" stroke-width="1" stroke-dasharray="4 4"/>';
     }
 
     var vGrid = '';
+    var motVGrid = '';
     for (var g = 1; g <= 4; g++) {
-      var gx = (g / 5) * PLOT_X_MAX;
-      vGrid += '<line x1="' + gx.toFixed(1) + '" y1="0" x2="' + gx.toFixed(1) + '" y2="' + HC_H +
-        '" stroke="rgba(255,255,255,0.04)" stroke-width="1"/>';
+      var gx = (g / 5) * xMax;
+      vGrid += '<line x1="' + gx.toFixed(1) + '" y1="0" x2="' + gx.toFixed(1) + '" y2="' + H +
+        '" stroke="rgba(255,255,255,0.045)" stroke-width="1"/>';
+      if (opts.withMotionGrid) {
+        motVGrid += '<line x1="' + gx.toFixed(1) + '" y1="0" x2="' + gx.toFixed(1) + '" y2="' + UNI_MOT_H +
+          '" stroke="rgba(255,255,255,0.045)" stroke-width="1"/>';
+      }
+    }
+
+    var motHGrid = '';
+    if (opts.withMotionGrid) {
+      motHGrid =
+        '<line x1="0" y1="' + (UNI_MOT_H * 0.5).toFixed(1) + '" x2="' + xMax + '" y2="' + (UNI_MOT_H * 0.5).toFixed(1) +
+        '" stroke="rgba(255,255,255,0.07)" stroke-width="1"/>';
     }
 
     return {
       segBarHtml: segBarHtml, vGrid: vGrid, dividers: dividers, locks: locks,
+      motVGrid: motVGrid, motHGrid: motHGrid,
       gradStops: gradStops, zLbls: zLbls, velevSegs: velevSegs
     };
   }
@@ -389,6 +735,7 @@
           '<div class="stu-st-zfill" data-stustzfill="' + i + '" style="background:' + col + ';width:0%"></div>' +
           '<div class="stu-st-zedge" data-stustzedge="' + i + '" style="background:' + col + ';left:0%;opacity:0"></div>' +
           '<div class="stu-st-zcontent">' +
+            '<span class="stu-st-zlbl" style="color:' + col + '">Z' + esc(zones[i].z) + '</span>' +
             '<span class="stu-st-zpct" data-stustzpct="' + i + '">0%</span>' +
             '<span class="stu-st-ztime" data-stustztime="' + i + '"></span>' +
           '</div>' +
@@ -416,9 +763,39 @@
     }
   }
 
-  function smoothSeries(rawSeg, winMs, prop) {
+  function buildMotionSegments(samples, nowTs, winMs, gapMs) {
+    var gap = gapMs || MOTION_GAP_MS;
+    var segs = [];
+    if (!samples || !samples.length) return segs;
+    var cutoffTs = nowTs - winMs;
+    var cur = [];
+    var lastBefore = null;
+    for (var i = 0; i < samples.length; i++) {
+      var smp = samples[i];
+      if (smp.ts < cutoffTs) { lastBefore = smp; continue; }
+      if (smp.ts > nowTs) continue;
+      if (!cur.length && lastBefore && (smp.ts - lastBefore.ts) <= gap && (cutoffTs - lastBefore.ts) <= gap) {
+        cur.push({ ts: cutoffTs, kph: lastBefore.kph, inc: lastBefore.inc });
+      }
+      if (cur.length && (smp.ts - cur[cur.length - 1].ts) > gap) {
+        segs.push(cur);
+        cur = [];
+      }
+      cur.push(smp);
+    }
+    if (cur.length) segs.push(cur);
+    return segs;
+  }
+
+  function downsampleMotionSeg(rawSeg, winMs, prop) {
     if (!rawSeg || !rawSeg.length) return [];
-    if (rawSeg.length === 1) return [{ ts: rawSeg[0].ts, v: rawSeg[0][prop] }];
+    if (rawSeg.length <= 60) {
+      var direct = new Array(rawSeg.length);
+      for (var d = 0; d < rawSeg.length; d++) {
+        direct[d] = { ts: rawSeg[d].ts, v: rawSeg[d][prop] };
+      }
+      return direct;
+    }
     var bucketMs = Math.max(4000, Math.round(winMs / 60));
     var buckets = [];
     var curIdx = -1;
@@ -442,51 +819,30 @@
       }
     }
     if (cnt > 0) buckets.push({ ts: sumTs / cnt, v: sumV / cnt });
-
-    var m = buckets.length;
-    buckets[0].ts = rawSeg[0].ts;
-    buckets[m - 1].ts = rawSeg[rawSeg.length - 1].ts;
-
-    if (m >= 3) {
-      var vals = new Array(m);
-      for (var vi = 0; vi < m; vi++) vals[vi] = buckets[vi].v;
-      for (var pass = 0; pass < 3; pass++) {
-        var next = new Array(m);
-        next[0] = 0.75 * vals[0] + 0.25 * vals[1];
-        for (var j = 1; j < m - 1; j++) {
-          next[j] = 0.25 * vals[j - 1] + 0.5 * vals[j] + 0.25 * vals[j + 1];
-        }
-        next[m - 1] = 0.30 * vals[m - 2] + 0.70 * vals[m - 1];
-        vals = next;
-      }
-      for (var vo = 0; vo < m; vo++) buckets[vo].v = vals[vo];
+    if (buckets.length === 1 && rawSeg.length >= 2) {
+      return [
+        { ts: rawSeg[0].ts, v: buckets[0].v },
+        { ts: rawSeg[rawSeg.length - 1].ts, v: buckets[0].v }
+      ];
     }
+    buckets[0].ts = rawSeg[0].ts;
+    buckets[buckets.length - 1].ts = rawSeg[rawSeg.length - 1].ts;
     return buckets;
   }
 
-  function buildSmoothPath(pts) {
-    if (!pts.length) return '';
-    if (pts.length === 1) {
-      var p = pts[0];
-      return 'M' + Math.max(0, p.x - 2).toFixed(1) + ',' + p.y.toFixed(1) +
-        ' L' + p.x.toFixed(1) + ',' + (p.y + 0.06).toFixed(2);
+  function setLiveDot(el, pt, vbW, vbH, colorHex) {
+    if (!el) return;
+    if (!pt) {
+      setStyle(el, 'opacity', '0');
+      return;
     }
-    var minY = pts[0].y;
-    var maxY = pts[0].y;
-    for (var k = 1; k < pts.length; k++) {
-      if (pts[k].y < minY) minY = pts[k].y;
-      if (pts[k].y > maxY) maxY = pts[k].y;
+    setStyle(el, 'left', ((pt.x / vbW) * 100).toFixed(2) + '%');
+    setStyle(el, 'top', ((pt.y / vbH) * 100).toFixed(2) + '%');
+    setStyle(el, 'opacity', '1');
+    if (colorHex) {
+      setStyle(el, 'backgroundColor', colorHex);
+      setStyle(el, 'boxShadow', '0 0 12px ' + colorHex);
     }
-    var y0 = (maxY - minY < 0.05) ? (pts[0].y + 0.06) : pts[0].y;
-    var d = 'M' + pts[0].x.toFixed(1) + ',' + y0.toFixed(2);
-    if (pts.length === 2) return d + ' L' + pts[1].x.toFixed(1) + ',' + pts[1].y.toFixed(1);
-    for (var j = 1; j < pts.length - 1; j++) {
-      var mx = (pts[j].x + pts[j + 1].x) * 0.5;
-      var my = (pts[j].y + pts[j + 1].y) * 0.5;
-      d += ' Q' + pts[j].x.toFixed(1) + ',' + pts[j].y.toFixed(1) + ' ' + mx.toFixed(1) + ',' + my.toFixed(1);
-    }
-    var lastPt = pts[pts.length - 1];
-    return d + ' L' + lastPt.x.toFixed(1) + ',' + lastPt.y.toFixed(1);
   }
 
   function syncHrAxis(winMin) {
@@ -503,13 +859,13 @@
     if (els.hcRangeBtnLbl) els.hcRangeBtnLbl.textContent = rangeLabel(hrRange);
   }
 
-  function syncHrAreaHorizontalGrad(colorPts) {
-    if (!els || !els.hcAreaGrad) return;
-    if (!colorPts || !colorPts.length) return;
+  function syncAreaHorizontalGrad(gradEl, colorPts, xMax, prevSig) {
+    if (!gradEl) return prevSig;
+    if (!colorPts || !colorPts.length) return prevSig;
     var stops = [];
     for (var i = 0; i < colorPts.length; i++) {
       var cp = colorPts[i];
-      var pct = clamp((cp.x / PLOT_X_MAX) * 100, 0, 100);
+      var pct = clamp((cp.x / xMax) * 100, 0, 100);
       var prev = stops.length ? stops[stops.length - 1] : null;
       var prev2 = stops.length > 1 ? stops[stops.length - 2] : null;
       // Keep only the first and last point of each consecutive same-color run
@@ -528,10 +884,8 @@
       sigParts.push((Math.round(stops[s].pct * 2) / 2) + ':' + stops[s].col);
     }
     var sig = sigParts.join('|');
-    if (sig === lastHcAreaSig) return;
-    lastHcAreaSig = sig;
+    if (sig === prevSig) return prevSig;
 
-    var gradEl = els.hcAreaGrad;
     while (gradEl.firstChild) gradEl.removeChild(gradEl.firstChild);
     for (var k = 0; k < stops.length; k++) {
       var stopEl = document.createElementNS(SVG_NS, 'stop');
@@ -539,31 +893,25 @@
       stopEl.setAttribute('stop-color', stops[k].col);
       gradEl.appendChild(stopEl);
     }
+    return sig;
   }
 
-  function updateHrChartSvg(nowTs) {
-    if (!els || !els.hcLine) return;
-    var win = resolveWindow(hrRange, hrSamples, nowTs);
-    syncHrAxis(win.winMin);
-
+  function renderHrPlotSvg(opts, nowTs, win) {
+    if (!opts.lineEl) return;
     if (!hrSamples.length) {
-      els.hcArea.setAttribute('d', '');
-      els.hcHalo.setAttribute('d', '');
-      els.hcLine.setAttribute('d', '');
-      if (els.hcEndGlow) els.hcEndGlow.setAttribute('opacity', '0');
-      if (els.hcEndDot) els.hcEndDot.setAttribute('opacity', '0');
+      setAttr(opts.areaEl, 'd', '');
+      setAttr(opts.haloEl, 'd', '');
+      setAttr(opts.lineEl, 'd', '');
+      setLiveDot(opts.dotEl, null, opts.vbW, opts.H);
       return;
     }
-
     var segData = STRIDE_HUD_COMMON.buildHrSegments(hrSamples, nowTs, win.winMs, HR_GAP_MS);
     var rawSegs = segData.segments;
-
     if (!segData.count || !rawSegs.length) {
-      els.hcArea.setAttribute('d', '');
-      els.hcHalo.setAttribute('d', '');
-      els.hcLine.setAttribute('d', '');
-      if (els.hcEndGlow) els.hcEndGlow.setAttribute('opacity', '0');
-      if (els.hcEndDot) els.hcEndDot.setAttribute('opacity', '0');
+      setAttr(opts.areaEl, 'd', '');
+      setAttr(opts.haloEl, 'd', '');
+      setAttr(opts.lineEl, 'd', '');
+      setLiveDot(opts.dotEl, null, opts.vbW, opts.H);
       return;
     }
 
@@ -574,15 +922,13 @@
     var areaParts = [];
     var colorPts = [];
     var lastPt = null;
-    var minY = HC_H;
     for (var si = 0; si < rawSegs.length; si++) {
-      var sm = STRIDE_HUD_COMMON.smoothHrSeries(rawSegs[si], 'bpm', { tauSec: 4.0, medianWindow: 5, maxPoints: 110 });
+      var sm = STRIDE_HUD_COMMON.smoothHrSeries(rawSegs[si], 'bpm', { tauSec: 4.0, medianWindow: 5, maxPoints: opts.maxPoints });
       var pts = [];
       for (var pi = 0; pi < sm.length; pi++) {
         var age = clamp(nowTs - sm[pi].ts, 0, win.winMs);
-        var px = PLOT_X_MAX - (age / win.winMs) * PLOT_X_MAX;
-        var py = STRIDE_HUD_COMMON.hrChartY(hrTracker, sm[pi].v, HC_H);
-        if (py < minY) minY = py;
+        var px = opts.xMax - (age / win.winMs) * opts.xMax;
+        var py = STRIDE_HUD_COMMON.hrChartY(hrTracker, sm[pi].v, opts.H);
         var zi = clamp(HZ.zoneIndexForBpm(sm[pi].v, bounds), 0, zCount - 1);
         pts.push({ x: px, y: py });
         colorPts.push({ x: px, col: studioZoneColor(zi) });
@@ -592,32 +938,58 @@
       dParts.push(segD);
       if (pts.length >= 2) {
         areaParts.push(
-          segD + ' L' + pts[pts.length - 1].x.toFixed(1) + ',' + HC_H +
-          ' L' + pts[0].x.toFixed(1) + ',' + HC_H + ' Z'
+          segD + ' L' + pts[pts.length - 1].x.toFixed(1) + ',' + opts.H +
+          ' L' + pts[0].x.toFixed(1) + ',' + opts.H + ' Z'
         );
       }
     }
     var d = dParts.join(' ');
-    syncHrAreaHorizontalGrad(colorPts);
-    if (els.hcAreaMaskGrad) {
-      els.hcAreaMaskGrad.setAttribute('y1', Math.max(0, minY - 4).toFixed(1));
+    opts.setSig(syncAreaHorizontalGrad(opts.gradEl, colorPts, opts.xMax, opts.getSig()));
+    setAttr(opts.areaEl, 'd', areaParts.join(' '));
+    setAttr(opts.haloEl, 'd', d);
+    setAttr(opts.lineEl, 'd', d);
+    setLiveDot(opts.dotEl, lastPt, opts.vbW, opts.H);
+  }
+
+  function buildMotionMultiPaths(segs, nowTs, winMs, prop, lo, hi, xMax, H, padTop, padBot, withArea) {
+    var span = Math.max(0.5, hi - lo);
+    var usable = H - padTop - padBot;
+    var lineParts = [];
+    var areaParts = [];
+    var lastPt = null;
+    for (var si = 0; si < segs.length; si++) {
+      var sm = downsampleMotionSeg(segs[si], winMs, prop);
+      if (!sm.length) continue;
+      var pts = [];
+      for (var k = 0; k < sm.length; k++) {
+        var age = clamp(nowTs - sm[k].ts, 0, winMs);
+        var norm = clamp((sm[k].v - lo) / span, 0, 1);
+        pts.push({ x: xMax - (age / winMs) * xMax, y: padTop + (1 - norm) * usable });
+      }
+      var segD = STRIDE_HUD_COMMON.buildTrendPath(pts);
+      if (segD) lineParts.push(segD);
+      if (withArea && segD && pts.length >= 2) {
+        areaParts.push(
+          segD + ' L' + pts[pts.length - 1].x.toFixed(1) + ',' + H +
+          ' L' + pts[0].x.toFixed(1) + ',' + H + ' Z'
+        );
+      }
+      if (pts.length) lastPt = pts[pts.length - 1];
     }
-    els.hcArea.setAttribute('d', areaParts.join(' '));
-    els.hcHalo.setAttribute('d', d);
-    els.hcLine.setAttribute('d', d);
-    if (lastPt && els.hcEndGlow && els.hcEndDot) {
-      var lx = lastPt.x.toFixed(1);
-      var ly = lastPt.y.toFixed(1);
-      els.hcEndGlow.setAttribute('cx', lx);
-      els.hcEndGlow.setAttribute('cy', ly);
-      els.hcEndGlow.setAttribute('opacity', '1');
-      els.hcEndDot.setAttribute('cx', lx);
-      els.hcEndDot.setAttribute('cy', ly);
-      els.hcEndDot.setAttribute('opacity', '1');
-    } else {
-      if (els.hcEndGlow) els.hcEndGlow.setAttribute('opacity', '0');
-      if (els.hcEndDot) els.hcEndDot.setAttribute('opacity', '0');
-    }
+    return { lineD: lineParts.join(' '), areaD: areaParts.join(' '), lastPt: lastPt };
+  }
+
+  function updateHrChartSvg(nowTs) {
+    if (!els || !els.hcLine) return;
+    var win = resolveWindow(hrRange, hrSamples, nowTs);
+    syncHrAxis(win.winMin);
+    renderHrPlotSvg({
+      lineEl: els.hcLine, haloEl: els.hcHalo, areaEl: els.hcArea,
+      gradEl: els.hcAreaGrad, dotEl: els.hcEndDot,
+      xMax: PLOT_X_MAX, vbW: SVG_W, H: HC_H, maxPoints: 110,
+      getSig: function () { return lastHcAreaSig; },
+      setSig: function (v) { lastHcAreaSig = v; }
+    }, nowTs, win);
   }
 
   function updateMotionCharts(nowTs) {
@@ -629,107 +1001,371 @@
     if (els.spCombRangeBtnLbl) els.spCombRangeBtnLbl.textContent = rLbl;
     if (els.spStackRangeBtnLbl) els.spStackRangeBtnLbl.textContent = rLbl;
 
-    var maxKph = Math.max(2, limits.maxKph || 16);
-    var minG = limits.minGrade || 0;
-    var maxG = limits.maxGrade || 10;
-    if (maxG <= minG) maxG = minG + 10;
-
-    if (!motionSamples.length) {
-      els.spCombIncLine.setAttribute('d', '');
-      els.spCombIncArea.setAttribute('d', '');
-      els.spCombSpdGlow.setAttribute('d', '');
-      els.spCombSpdLine.setAttribute('d', '');
-      els.spCombSpdDot.setAttribute('opacity', '0');
-      els.spSubSpdArea.setAttribute('d', '');
-      els.spSubSpdLine.setAttribute('d', '');
-      els.spSubSpdDot.setAttribute('opacity', '0');
-      els.spSubIncArea.setAttribute('d', '');
-      els.spSubIncLine.setAttribute('d', '');
-      els.spSubIncDot.setAttribute('opacity', '0');
+    var maxKph = Math.max(2, Number(limits.maxKph) || 19);
+    var gb = gradeBounds();
+    var segs = buildMotionSegments(motionSamples, nowTs, win.winMs, MOTION_GAP_MS);
+    if (!segs.length) {
+      setAttr(els.spCombIncLine, 'd', '');
+      setAttr(els.spCombIncArea, 'd', '');
+      setAttr(els.spCombSpdGlow, 'd', '');
+      setAttr(els.spCombSpdLine, 'd', '');
+      setLiveDot(els.spCombSpdDot, null, SVG_W, SP_COMB_H);
+      setAttr(els.spSubSpdArea, 'd', '');
+      setAttr(els.spSubSpdLine, 'd', '');
+      setLiveDot(els.spSubSpdDot, null, SVG_W, SP_SUB_H);
+      setAttr(els.spSubIncArea, 'd', '');
+      setAttr(els.spSubIncLine, 'd', '');
+      setLiveDot(els.spSubIncDot, null, SVG_W, SP_SUB_H);
       return;
     }
 
-    var cutoffTs = nowTs - win.winMs;
-    var seg = [];
-    var lastBefore = null;
-    for (var i = 0; i < motionSamples.length; i++) {
-      var smp = motionSamples[i];
-      if (smp.ts < cutoffTs) { lastBefore = smp; continue; }
-      if (smp.ts > nowTs) continue;
-      if (!seg.length && lastBefore) {
-        seg.push({ ts: cutoffTs, kph: lastBefore.kph, inc: lastBefore.inc });
+    // Combined chart (Page 0) — symmetric Y padding so midGrade matches the 50% gridline
+    var cInc = buildMotionMultiPaths(segs, nowTs, win.winMs, 'inc', gb.minG, gb.maxG, PLOT_X_MAX, SP_COMB_H, 12, 12, true);
+    var cSpd = buildMotionMultiPaths(segs, nowTs, win.winMs, 'kph', 0, maxKph, PLOT_X_MAX, SP_COMB_H, 12, 12, false);
+    setAttr(els.spCombIncLine, 'd', cInc.lineD);
+    setAttr(els.spCombIncArea, 'd', cInc.areaD);
+    setAttr(els.spCombSpdGlow, 'd', cSpd.lineD);
+    setAttr(els.spCombSpdLine, 'd', cSpd.lineD);
+    setLiveDot(els.spCombSpdDot, cSpd.lastPt, SVG_W, SP_COMB_H);
+
+    // Stacked charts (Page 1)
+    var sSpd = buildMotionMultiPaths(segs, nowTs, win.winMs, 'kph', 0, maxKph, PLOT_X_MAX, SP_SUB_H, 8, 8, true);
+    var sInc = buildMotionMultiPaths(segs, nowTs, win.winMs, 'inc', gb.minG, gb.maxG, PLOT_X_MAX, SP_SUB_H, 8, 8, true);
+    setAttr(els.spSubSpdLine, 'd', sSpd.lineD);
+    setAttr(els.spSubSpdArea, 'd', sSpd.areaD);
+    setLiveDot(els.spSubSpdDot, sSpd.lastPt, SVG_W, SP_SUB_H);
+    setAttr(els.spSubIncLine, 'd', sInc.lineD);
+    setAttr(els.spSubIncArea, 'd', sInc.areaD);
+    setLiveDot(els.spSubIncDot, sInc.lastPt, SVG_W, SP_SUB_H);
+  }
+
+  function resolveUniWindow(nowTs) {
+    var refSamples = motionSamples;
+    if (hrSamples.length) {
+      if (!motionSamples.length || hrSamples[0].ts < motionSamples[0].ts) {
+        refSamples = hrSamples;
       }
-      seg.push(smp);
     }
-    if (!seg.length && lastBefore) {
-      seg.push({ ts: cutoffTs, kph: lastBefore.kph, inc: lastBefore.inc });
-      seg.push({ ts: nowTs, kph: lastBefore.kph, inc: lastBefore.inc });
+    return resolveWindow(uniRange, refSamples, nowTs);
+  }
+
+  function syncUniYTicks(lo, hi, unitSuffix, colorHex, show) {
+    if (!els || !els.uniYTop || !els.uniYBot) return;
+    if (!show) {
+      setText(els.uniYTop, '');
+      setText(els.uniYBot, '');
+      return;
     }
-    if (!seg.length) return;
+    function fmt(v) {
+      if (unitSuffix === '%') return formatLimitNum(Math.round(v * 10) / 10) + '%';
+      return formatLimitNum(Math.round(v * 10) / 10);
+    }
+    setText(els.uniYTop, fmt(hi));
+    setText(els.uniYBot, fmt(lo));
+    setStyle(els.uniYTop, 'color', colorHex);
+    setStyle(els.uniYBot, 'color', colorHex);
+  }
 
-    var smKph = smoothSeries(seg, win.winMs, 'kph');
-    var smInc = smoothSeries(seg, win.winMs, 'inc');
-
-    function toPts(arr, lo, hi, H, padTop, padBot) {
-      var span = Math.max(0.5, hi - lo);
-      var usable = H - padTop - padBot;
-      var out = [];
-      for (var k = 0; k < arr.length; k++) {
-        var age = clamp(nowTs - arr[k].ts, 0, win.winMs);
-        var norm = clamp((arr[k].v - lo) / span, 0, 1);
-        out.push({ x: SVG_W - (age / win.winMs) * SVG_W, y: padTop + (1 - norm) * usable });
+  function computeSegMinMax(segs, prop) {
+    var lo = Infinity;
+    var hi = -Infinity;
+    for (var s = 0; s < segs.length; s++) {
+      for (var i = 0; i < segs[s].length; i++) {
+        var v = segs[s][i][prop];
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
       }
-      return out;
+    }
+    return (lo <= hi) ? { min: lo, max: hi } : null;
+  }
+
+  function updateUniChart(nowTs) {
+    if (!els || !els.uniCard) return;
+    var win = resolveUniWindow(nowTs);
+    syncAxisSpans(els.uniAxis, win.winMin);
+    if (els.uniRangeBtnLbl) els.uniRangeBtnLbl.textContent = rangeLabel(uniRange);
+    if (els.uniScaleBtnLbl) els.uniScaleBtnLbl.textContent = scaleLabel(uniScale);
+
+    var maxKph = Math.max(2, Number(limits.maxKph) || 19);
+    var gb = gradeBounds();
+    var minG = gb.minG;
+    var maxG = gb.maxG;
+
+    // Top plot: Heart Rate (shared renderer)
+    renderHrPlotSvg({
+      lineEl: els.uniHrLine, haloEl: els.uniHrHalo, areaEl: els.uniHrArea,
+      gradEl: els.uniHrAreaGrad, dotEl: els.uniHrEndDot,
+      xMax: UNI_X_MAX, vbW: UNI_W, H: UNI_HR_H, maxPoints: 140,
+      getSig: function () { return lastUniAreaSig; },
+      setSig: function (v) { lastUniAreaSig = v; }
+    }, nowTs, win);
+
+    // Bottom plot: gap-split motion segments for Incline, Speed & optional Power
+    var segs = (uniSeries.inc || uniSeries.spd || uniSeries.pwr)
+      ? buildMotionSegments(motionSamples, nowTs, win.winMs, MOTION_GAP_MS)
+      : [];
+
+    var incLo = minG;
+    var incHi = maxG;
+    if (uniSeries.inc && segs.length) {
+      if (uniScale === 'auto') {
+        var gMM = computeSegMinMax(segs, 'inc');
+        if (gMM) {
+          incLo = Math.max(minG, Math.floor((gMM.min - 1.0) * 2) / 2);
+          incHi = Math.min(maxG, Math.ceil((gMM.max + 1.0) * 2) / 2);
+          if (incHi - incLo < 2.0) {
+            var gMid = (incLo + incHi) * 0.5;
+            incLo = Math.max(minG, Math.floor((gMid - 1.0) * 2) / 2);
+            incHi = Math.min(maxG, Math.ceil((gMid + 1.0) * 2) / 2);
+            if (incHi - incLo < 2.0) incHi = Math.min(maxG, incLo + 2.0);
+          }
+          if (incHi <= incLo) { incLo = minG; incHi = maxG; }
+        }
+      }
+      var uInc = buildMotionMultiPaths(segs, nowTs, win.winMs, 'inc', incLo, incHi, UNI_X_MAX, UNI_MOT_H, 10, 10, true);
+      setAttr(els.uniIncLine, 'd', uInc.lineD);
+      setAttr(els.uniIncArea, 'd', uInc.areaD);
+    } else {
+      setAttr(els.uniIncLine, 'd', '');
+      setAttr(els.uniIncArea, 'd', '');
     }
 
-    function areaD(lineD, pts, H) {
-      if (!lineD || !pts.length) return '';
-      var first = pts[0];
-      var last = pts[pts.length - 1];
-      return lineD + ' L' + last.x.toFixed(1) + ',' + H + ' L' + first.x.toFixed(1) + ',' + H + ' Z';
+    var spdLo = 0;
+    var spdHi = maxKph;
+    if (uniSeries.spd && segs.length) {
+      if (uniScale === 'auto') {
+        var sMM = computeSegMinMax(segs, 'kph');
+        if (sMM) {
+          var sPad = Math.max(0.8, (sMM.max - sMM.min) * 0.25);
+          spdLo = Math.max(0, Math.floor((sMM.min - sPad) * 2) / 2);
+          spdHi = Math.min(maxKph, Math.ceil((sMM.max + sPad) * 2) / 2);
+          if (spdHi - spdLo < 2.0) {
+            var sMid = (spdLo + spdHi) * 0.5;
+            spdLo = Math.max(0, Math.floor((sMid - 1.0) * 2) / 2);
+            spdHi = Math.min(maxKph, Math.ceil((sMid + 1.0) * 2) / 2);
+            if (spdHi - spdLo < 2.0) spdHi = spdLo + 2.0;
+          }
+        }
+      }
+      var uSpd = buildMotionMultiPaths(segs, nowTs, win.winMs, 'kph', spdLo, spdHi, UNI_X_MAX, UNI_MOT_H, 10, 10, false);
+      setAttr(els.uniSpdGlow, 'd', uSpd.lineD);
+      setAttr(els.uniSpdLine, 'd', uSpd.lineD);
+      setLiveDot(els.uniSpdDot, uSpd.lastPt, UNI_W, UNI_MOT_H);
+    } else {
+      setAttr(els.uniSpdGlow, 'd', '');
+      setAttr(els.uniSpdLine, 'd', '');
+      setLiveDot(els.uniSpdDot, null, UNI_W, UNI_MOT_H);
     }
 
-    // Combined chart (Page 1)
-    var cIncPts = toPts(smInc, minG, maxG, SP_COMB_H, 24, 6);
-    var cSpdPts = toPts(smKph, 0, maxKph, SP_COMB_H, 12, 10);
-    var cIncD = buildSmoothPath(cIncPts);
-    var cSpdD = buildSmoothPath(cSpdPts);
-    els.spCombIncLine.setAttribute('d', cIncD);
-    els.spCombIncArea.setAttribute('d', areaD(cIncD, cIncPts, SP_COMB_H));
-    els.spCombSpdGlow.setAttribute('d', cSpdD);
-    els.spCombSpdLine.setAttribute('d', cSpdD);
-    if (cSpdPts.length) {
-      var cl = cSpdPts[cSpdPts.length - 1];
-      els.spCombSpdDot.setAttribute('cx', cl.x.toFixed(1));
-      els.spCombSpdDot.setAttribute('cy', cl.y.toFixed(1));
-      els.spCombSpdDot.setAttribute('opacity', '1');
+    var pwrLo = 0;
+    var pwrHi = Math.max(300, Math.ceil(STRIDE_HUD_COMMON.estimateWatts(maxKph, Math.min(5, maxG)) / 50) * 50);
+    if (uniSeries.pwr && segs.length) {
+      var pwrSegs = [];
+      var maxRawW = 0;
+      for (var psi = 0; psi < segs.length; psi++) {
+        var ps = new Array(segs[psi].length);
+        for (var pw = 0; pw < segs[psi].length; pw++) {
+          var wVal = STRIDE_HUD_COMMON.estimateWatts(segs[psi][pw].kph, segs[psi][pw].inc);
+          if (wVal > maxRawW) maxRawW = wVal;
+          ps[pw] = { ts: segs[psi][pw].ts, w: wVal };
+        }
+        pwrSegs.push(ps);
+      }
+      if (uniScale === 'auto') {
+        var pMM = computeSegMinMax(pwrSegs, 'w');
+        if (pMM) {
+          var pPad = Math.max(25, (pMM.max - pMM.min) * 0.25);
+          pwrLo = Math.max(0, Math.floor((pMM.min - pPad) / 10) * 10);
+          pwrHi = Math.ceil((pMM.max + pPad) / 10) * 10;
+          if (pwrHi - pwrLo < 60) pwrHi = pwrLo + 60;
+        }
+      } else if (maxRawW > pwrHi) {
+        pwrHi = Math.ceil(maxRawW / 50) * 50;
+      }
+      var uPwr = buildMotionMultiPaths(pwrSegs, nowTs, win.winMs, 'w', pwrLo, pwrHi, UNI_X_MAX, UNI_MOT_H, 10, 10, false);
+      setAttr(els.uniPwrLine, 'd', uPwr.lineD);
+      setLiveDot(els.uniPwrDot, uPwr.lastPt, UNI_W, UNI_MOT_H);
+    } else {
+      setAttr(els.uniPwrLine, 'd', '');
+      setLiveDot(els.uniPwrDot, null, UNI_W, UNI_MOT_H);
     }
 
-    // Stacked charts (Page 2)
-    var sSpdPts = toPts(smKph, 0, maxKph, SP_SUB_H, 8, 6);
-    var sIncPts = toPts(smInc, minG, maxG, SP_SUB_H, 10, 4);
-    var sSpdD = buildSmoothPath(sSpdPts);
-    var sIncD = buildSmoothPath(sIncPts);
-    els.spSubSpdLine.setAttribute('d', sSpdD);
-    els.spSubSpdArea.setAttribute('d', areaD(sSpdD, sSpdPts, SP_SUB_H));
-    if (sSpdPts.length) {
-      var sl = sSpdPts[sSpdPts.length - 1];
-      els.spSubSpdDot.setAttribute('cx', sl.x.toFixed(1));
-      els.spSubSpdDot.setAttribute('cy', sl.y.toFixed(1));
-      els.spSubSpdDot.setAttribute('opacity', '1');
+    var p = currentProfile;
+    if (uniSeries.spd) {
+      syncUniYTicks(
+        STRIDE_UNITS.kphToDisplay(spdLo, p),
+        STRIDE_UNITS.kphToDisplay(spdHi, p),
+        '',
+        'rgba(103, 232, 249, 0.78)',
+        true
+      );
+    } else if (uniSeries.pwr) {
+      syncUniYTicks(pwrLo, pwrHi, '', 'rgba(251, 191, 36, 0.78)', true);
+    } else if (uniSeries.inc) {
+      syncUniYTicks(incLo, incHi, '%', 'rgba(214, 178, 124, 0.78)', true);
+    } else {
+      syncUniYTicks(0, 0, '', '', false);
     }
-    els.spSubIncLine.setAttribute('d', sIncD);
-    els.spSubIncArea.setAttribute('d', areaD(sIncD, sIncPts, SP_SUB_H));
-    if (sIncPts.length) {
-      var il = sIncPts[sIncPts.length - 1];
-      els.spSubIncDot.setAttribute('cx', il.x.toFixed(1));
-      els.spSubIncDot.setAttribute('cy', il.y.toFixed(1));
-      els.spSubIncDot.setAttribute('opacity', '1');
+  }
+
+  function syncHrZoneChrome(zLbls, segs, segPs, segTs, vSegs, knobEl, s, hr, totalZoneSec) {
+    if (!hrTracker) return;
+    var HZ = global.STRIDE_HR_ZONES;
+    var zones = hrTracker.zones;
+    var bounds = hrTracker.bounds;
+    var zoneSecs = hrTracker.zoneSecs;
+    var hasHr = hr.hasHr;
+    var zIdx = hr.zIdx;
+
+    for (var zi1 = 0; zi1 < zones.length; zi1++) {
+      var isAct1 = hasHr && zi1 === zIdx;
+      if (zLbls[zi1]) {
+        setText(zLbls[zi1], isAct1
+          ? (t('stu_zone_word') + ' ' + zones[zi1].z + ' (' + shortZoneBounds(zi1) + ')')
+          : (t('stu_zone_word') + ' ' + zones[zi1].z));
+        toggleClass(zLbls[zi1], 'active', isAct1);
+      }
     }
+
+    var visibleSegs = [];
+    for (var sd = zones.length - 1; sd >= 0; sd--) {
+      if ((zoneSecs[sd] || 0) > 0) visibleSegs.push(sd);
+    }
+    for (var si2 = 0; si2 < zones.length; si2++) {
+      var segEl = segs[si2];
+      if (!segEl) continue;
+      var sSec = zoneSecs[si2] || 0;
+      if (sSec <= 0) {
+        setStyle(segEl, 'display', 'none');
+        toggleClass(segEl, 'last-vis', false);
+        toggleClass(segEl, 'tight', false);
+        continue;
+      }
+      var sPct = totalZoneSec > 0 ? Math.round((sSec / totalZoneSec) * 100) : 0;
+      setStyle(segEl, 'display', 'flex');
+      setStyle(segEl, 'flex', String(Math.max(0.5, sPct)));
+      toggleClass(segEl, 'last-vis', visibleSegs[visibleSegs.length - 1] === si2);
+
+      var pTxt = '';
+      var tTxt = '';
+      var isTight = false;
+      if (sPct >= 32) {
+        pTxt = sPct + '%';
+        tTxt = 'Z' + zones[si2].z + ' (' + STRIDE_HUD_COMMON.formatMmssPad(sSec) + ')';
+      } else if (sPct >= 15) {
+        pTxt = sPct + '%';
+        tTxt = 'Z' + zones[si2].z;
+      } else if (sPct >= 8) {
+        pTxt = sPct + '%';
+        isTight = true;
+      } else {
+        isTight = true;
+      }
+      toggleClass(segEl, 'tight', isTight);
+      setText(segPs[si2], pTxt);
+      setText(segTs[si2], tTxt);
+    }
+
+    var elevBpm = (hasHr && hr.displayBpm > 0) ? hr.displayBpm : s.pulseBpm;
+    var instIdx = (hasHr && elevBpm > 0 && zones.length)
+      ? clamp(HZ.zoneIndexForBpm(elevBpm, bounds), 0, zones.length - 1)
+      : -1;
+    for (var vi = 0; vi < zones.length; vi++) {
+      var vSeg = vSegs[vi];
+      if (!vSeg) continue;
+      var vOn = (vi === instIdx);
+      toggleClass(vSeg, 'active', vOn);
+      setStyle(vSeg, 'boxShadow', vOn ? ('0 0 10px ' + HZ.hexToRgba(studioZoneColor(vi), 0.55)) : 'none');
+    }
+
+    if (hasHr && elevBpm > 0 && zones.length) {
+      var instCol = studioZoneColor(instIdx);
+      var pos = STRIDE_HUD_COMMON.hrZonePosition(hrTracker, elevBpm, null);
+      var knobPct = clamp(((pos.zi + pos.frac) / pos.n) * 100, 4, 96);
+      setStyle(knobEl, 'bottom', knobPct.toFixed(1) + '%');
+      setStyle(knobEl, 'borderColor', instCol);
+      setStyle(knobEl, 'boxShadow', '0 0 10px ' + HZ.hexToRgba(instCol, 0.70));
+      setStyle(knobEl, 'opacity', '1');
+    } else if (hrSamples.length > 0) {
+      var lastBpm = hrSamples[hrSamples.length - 1].bpm;
+      var lp = STRIDE_HUD_COMMON.hrZonePosition(hrTracker, lastBpm, null);
+      var lk = clamp(((lp.zi + lp.frac) / lp.n) * 100, 4, 96);
+      setStyle(knobEl, 'bottom', lk.toFixed(1) + '%');
+      setStyle(knobEl, 'borderColor', '#64748B');
+      setStyle(knobEl, 'boxShadow', 'none');
+      setStyle(knobEl, 'opacity', '0.65');
+    } else {
+      setStyle(knobEl, 'opacity', '0');
+    }
+  }
+
+  function syncUniReadoutsDom(now, s, hr, p, watts) {
+    if (!els || !cache || !hrTracker) return;
+    var HZ = global.STRIDE_HR_ZONES;
+    var zones = hrTracker.zones;
+    var zoneSecs = hrTracker.zoneSecs;
+    var hasHr = hr.hasHr;
+    var zIdx = hr.zIdx;
+    var activeCol = (hasHr && zIdx >= 0) ? studioZoneColor(zIdx) : '#64748B';
+    var pctInfo = HZ.displayPercent(hasHr ? hr.displayBpm : 0, hrTracker.config, p && p.language);
+    var stintStr = (hasHr && zoneStintIdx >= 0) ? STRIDE_HUD_COMMON.formatMmssPad(zoneStintSec) : '--:--';
+
+    setText(els.uniBpm, hasHr ? String(hr.displayBpm) : '--');
+    setStyle(els.uniBpm, 'color', hasHr ? activeCol : '#94A3B8');
+    setStyle(els.uniHeart, 'color', hasHr ? activeCol : '#64748B');
+
+    setText(els.uniPctVal, (hasHr && pctInfo.pct != null) ? (pctInfo.pct + '%') : '--');
+    setStyle(els.uniPctVal, 'color', hasHr ? '#E2E8F0' : '#94A3B8');
+    setText(els.uniPctLbl, String(pctInfo.suffix || '%').replace(/^%\s*/, '') || '%');
+
+    if (hcTimeMode === 'session') {
+      setText(els.uniTimeVal, STRIDE_UNITS.mmss(s.elapsedSec));
+      setStyle(els.uniTimeVal, 'color', '#E2E8F0');
+      setText(els.uniTimeLbl, t('stu_session_tag'));
+    } else {
+      setText(els.uniTimeVal, stintStr);
+      setStyle(els.uniTimeVal, 'color', hasHr ? softZoneColor(activeCol) : '#94A3B8');
+      setText(els.uniTimeLbl, t('stu_time_in_zone'));
+    }
+
+    if (els.uniHrEndDot) {
+      setStyle(els.uniHrEndDot, 'backgroundColor', activeCol);
+      setStyle(els.uniHrEndDot, 'boxShadow', '0 0 12px ' + activeCol);
+    }
+    applyCardioGlow(els.uniHrPanel, activeCol, hasHr && zIdx >= 0, false);
+
+    toggleClass(els.uniPillSpd, 'off', !uniSeries.spd);
+    toggleClass(els.uniPillInc, 'off', !uniSeries.inc);
+    toggleClass(els.uniPillPwr, 'off', !uniSeries.pwr);
+
+    setText(els.uniMaxSpd, STRIDE_UNITS.speedNumber(s.maxSpeedKph, p));
+    setText(els.uniSpdUnitLbl, STRIDE_UNITS.speedUnit(p).toUpperCase());
+    setText(els.uniMaxInc, s.maxInclinePct.toFixed(1) + '%');
+    setText(els.uniValPwr, String(watts));
+
+    var totalZoneSec = 0;
+    for (var zt = 0; zt < zones.length; zt++) totalZoneSec += (zoneSecs[zt] || 0);
+    syncHrZoneChrome(
+      cache.uniZLbls, cache.uniSegs, cache.uniSegPs, cache.uniSegTs,
+      cache.uniVelevSegs, els.uniElevKnob, s, hr, totalZoneSec
+    );
   }
 
   function syncCardPages() {
     if (!els || !cache) return;
+    setStyle(els.cardsRow, 'display', uniMode ? 'none' : 'flex');
+    setStyle(els.uniCard, 'display', uniMode ? 'flex' : 'none');
+
+    var now = STRIDE_HUD_COMMON.nowMs();
+    if (uniMode) {
+      updateUniChart(now);
+      if (lastRenderArgs) {
+        var uniW = lastRenderArgs.topData ? lastRenderArgs.topData.watts : STRIDE_HUD_COMMON.estimateWatts(lastRenderArgs.s.speedKph, lastRenderArgs.s.inclinePct);
+        syncUniReadoutsDom(lastRenderArgs.now, lastRenderArgs.s, lastRenderArgs.hr, lastRenderArgs.profile, uniW);
+      }
+      return;
+    }
+
     els.hrPage0.style.display = (leftPage === 0) ? 'flex' : 'none';
     els.hrPage1.style.display = (leftPage === 1) ? 'flex' : 'none';
     for (var i = 0; i < cache.leftDots.length; i++) {
@@ -745,7 +1381,6 @@
       else cache.rightDots[j].classList.remove('on');
     }
 
-    var now = Date.now();
     if (leftPage === 1) updateHrChartSvg(now);
     if (rightPage === 0 || rightPage === 1) updateMotionCharts(now);
     if (lastRenderArgs) {
@@ -763,13 +1398,15 @@
     for (var k = 0; k < cache.hcLockRects.length; k++) {
       cache.hcLockRects[k].setAttribute('opacity', (k === lockedZoneIdx) ? '0.90' : '0');
     }
+    for (var u = 0; u < cache.uniLockRects.length; u++) {
+      cache.uniLockRects[u].setAttribute('opacity', (u === lockedZoneIdx) ? '0.90' : '0');
+    }
   }
 
   function isInteractiveTarget(node, stopEl) {
     var el = node;
     while (el && el !== stopEl) {
       if (el.tagName && String(el.tagName).toUpperCase() === 'BUTTON') return true;
-      if (el.className && typeof el.className === 'string' && el.className.indexOf('stu-range-cycle') >= 0) return true;
       el = el.parentNode;
     }
     return false;
@@ -834,15 +1471,12 @@
     var activeCol = (hasHr && zIdx >= 0) ? studioZoneColor(zIdx) : '#cfd4dc';
     var pctInfo = HZ.displayPercent(hasHr ? hr.displayBpm : 0, hrTracker.config, p && p.language);
     var stintStr = (hasHr && zoneStintIdx >= 0) ? STRIDE_HUD_COMMON.formatMmssPad(zoneStintSec) : '--:--';
+    applyCardioGlow(els.leftCard, activeCol, hasHr && zIdx >= 0, true);
 
-    // Always track locked zone overshoot timer regardless of active card page
-    var warnBoundIdx = -1;
-    if (lockedZoneIdx >= 0 && lockedZoneIdx < bounds.length && hasHr && hr.smoothZoneBpm >= bounds[lockedZoneIdx]) {
-      if (!overLockedSince) overLockedSince = now;
-      if (now - overLockedSince >= 10000) warnBoundIdx = lockedZoneIdx;
-    } else {
-      overLockedSince = 0;
-    }
+    // Overshoot timer is maintained in render() so it stays accurate across Panoramic mode too
+    var warnBoundIdx = (lockedZoneIdx >= 0 && overLockedSince > 0 && (now - overLockedSince >= 10000))
+      ? lockedZoneIdx
+      : -1;
 
     var needTotal = (leftPage === 1 || rightPage === 2);
     var totalZoneSec = 0;
@@ -913,92 +1547,16 @@
         setText(els.hcTimeLbl, t('stu_time_in_zone'));
       }
 
-      var accentHex = hasHr ? activeCol : '#64748B';
-      setAttr(els.hcEndGlow, 'fill', accentHex);
-      setAttr(els.hcEndDot, 'fill', accentHex);
-
-      for (var zi1 = 0; zi1 < zones.length; zi1++) {
-        var isAct1 = hasHr && zi1 === zIdx;
-        if (cache.hcZLbls[zi1]) {
-          setText(cache.hcZLbls[zi1], isAct1
-            ? (t('stu_zone_word') + ' ' + zones[zi1].z + ' (' + shortZoneBounds(zi1) + ')')
-            : (t('stu_zone_word') + ' ' + zones[zi1].z));
-          toggleClass(cache.hcZLbls[zi1], 'active', isAct1);
-        }
+      if (els.hcEndDot) {
+        var accentHex = hasHr ? activeCol : '#64748B';
+        setStyle(els.hcEndDot, 'backgroundColor', accentHex);
+        setStyle(els.hcEndDot, 'boxShadow', '0 0 12px ' + accentHex);
       }
 
-      var visibleSegs = [];
-      for (var sd = zones.length - 1; sd >= 0; sd--) {
-        if ((zoneSecs[sd] || 0) > 0) visibleSegs.push(sd);
-      }
-      for (var si2 = 0; si2 < zones.length; si2++) {
-        var segEl = cache.hcSegs[si2];
-        if (!segEl) continue;
-        var sSec = zoneSecs[si2] || 0;
-        if (sSec <= 0) {
-          setStyle(segEl, 'display', 'none');
-          toggleClass(segEl, 'first-vis', false);
-          toggleClass(segEl, 'last-vis', false);
-          toggleClass(segEl, 'tight', false);
-          continue;
-        }
-        var sPct = totalZoneSec > 0 ? Math.round((sSec / totalZoneSec) * 100) : 0;
-        setStyle(segEl, 'display', 'flex');
-        setStyle(segEl, 'flex', String(Math.max(0.5, sPct)));
-        toggleClass(segEl, 'first-vis', visibleSegs[0] === si2);
-        toggleClass(segEl, 'last-vis', visibleSegs[visibleSegs.length - 1] === si2);
-
-        var pTxt = '';
-        var tTxt = '';
-        var isTight = false;
-        if (sPct >= 32) {
-          pTxt = sPct + '%';
-          tTxt = 'Z' + zones[si2].z + ' (' + STRIDE_HUD_COMMON.formatMmssPad(sSec) + ')';
-        } else if (sPct >= 15) {
-          pTxt = sPct + '%';
-          tTxt = 'Z' + zones[si2].z;
-        } else if (sPct >= 8) {
-          pTxt = sPct + '%';
-          isTight = true;
-        } else {
-          isTight = true;
-        }
-        toggleClass(segEl, 'tight', isTight);
-        setText(cache.hcSegPs[si2], pTxt);
-        setText(cache.hcSegTs[si2], tTxt);
-      }
-
-      var elevBpm = (hasHr && hr.displayBpm > 0) ? hr.displayBpm : s.pulseBpm;
-      var instIdx = (hasHr && elevBpm > 0 && zones.length)
-        ? clamp(HZ.zoneIndexForBpm(elevBpm, bounds), 0, zones.length - 1)
-        : -1;
-      for (var vi = 0; vi < zones.length; vi++) {
-        var vSeg = cache.velevSegs[vi];
-        if (!vSeg) continue;
-        var vOn = (vi === instIdx);
-        toggleClass(vSeg, 'active', vOn);
-        setStyle(vSeg, 'boxShadow', vOn ? ('0 0 10px ' + HZ.hexToRgba(studioZoneColor(vi), 0.55)) : 'none');
-      }
-
-      if (hasHr && elevBpm > 0 && zones.length) {
-        var instCol = studioZoneColor(instIdx);
-        var pos = STRIDE_HUD_COMMON.hrZonePosition(hrTracker, elevBpm, null);
-        var knobPct = clamp(((pos.zi + pos.frac) / pos.n) * 100, 4, 96);
-        setStyle(els.hcElevKnob, 'bottom', knobPct.toFixed(1) + '%');
-        setStyle(els.hcElevKnob, 'borderColor', instCol);
-        setStyle(els.hcElevKnob, 'boxShadow', '0 0 10px ' + HZ.hexToRgba(instCol, 0.70));
-        setStyle(els.hcElevKnob, 'opacity', '1');
-      } else if (hrSamples.length > 0) {
-        var lastBpm = hrSamples[hrSamples.length - 1].bpm;
-        var lp = STRIDE_HUD_COMMON.hrZonePosition(hrTracker, lastBpm, null);
-        var lk = clamp(((lp.zi + lp.frac) / lp.n) * 100, 4, 96);
-        setStyle(els.hcElevKnob, 'bottom', lk.toFixed(1) + '%');
-        setStyle(els.hcElevKnob, 'borderColor', '#64748B');
-        setStyle(els.hcElevKnob, 'boxShadow', 'none');
-        setStyle(els.hcElevKnob, 'opacity', '0.65');
-      } else {
-        setStyle(els.hcElevKnob, 'opacity', '0');
-      }
+      syncHrZoneChrome(
+        cache.hcZLbls, cache.hcSegs, cache.hcSegPs, cache.hcSegTs,
+        cache.velevSegs, els.hcElevKnob, s, hr, totalZoneSec
+      );
     }
 
     // Right card Page 2: Stats rows (time in zones)
@@ -1029,8 +1587,63 @@
     }
   }
 
+  function buildTopSlotsHtml() {
+    var M = global.STRIDE_STUDIO_METRICS;
+    var out = '';
+    for (var i = 0; i < M.SLOT_COUNT; i++) {
+      var list = topSlots[i];
+      var def = M.get(list[0]);
+      var canTap = list.length > 1;
+      var cls = 'stu-tm-item' + (i === 2 ? ' pace-hero' : '') + (canTap ? ' tappable' : '');
+      var dotsHtml = '';
+      if (canTap) {
+        dotsHtml = '<div class="stu-tm-dots" data-stutdots="' + i + '">';
+        for (var d = 0; d < list.length; d++) {
+          dotsHtml += '<span class="stu-tm-dot' + (d === 0 ? ' on' : '') + '"></span>';
+        }
+        dotsHtml += '</div>';
+      }
+      out +=
+        '<button type="button" class="' + cls + '" data-stutslot="' + i + '">' +
+          '<div class="stu-ico-badge" data-stutico="' + i + '">' + def.icon + '</div>' +
+          '<div class="stu-tm-txt">' +
+            '<div class="stu-tm-v" data-stutval="' + i + '">--</div>' +
+            '<div class="stu-tm-subrow">' +
+              '<div class="stu-tm-k" data-stutlbl="' + i + '"></div>' +
+              dotsHtml +
+            '</div>' +
+          '</div>' +
+        '</button>';
+    }
+    return out;
+  }
+
+  function syncTopSlotsDom(data, p) {
+    if (!cache || !topSlots || !global.STRIDE_STUDIO_METRICS) return;
+    var M = global.STRIDE_STUDIO_METRICS;
+    for (var i = 0; i < M.SLOT_COUNT; i++) {
+      var list = topSlots[i];
+      var idx = topSlotIdx[i] % list.length;
+      var mId = list[idx];
+      var def = M.get(mId);
+      if (topSlotLastId[i] !== mId) {
+        topSlotLastId[i] = mId;
+        if (cache.tIcos[i]) cache.tIcos[i].innerHTML = def.icon;
+      }
+      var res = def.format(data, p);
+      setText(cache.tVals[i], res.value);
+      setText(cache.tLbls[i], res.unit);
+      var dotList = cache.tDots[i];
+      if (dotList && dotList.length > 1) {
+        for (var d = 0; d < dotList.length; d++) {
+          toggleClass(dotList[d], 'on', d === idx);
+        }
+      }
+    }
+  }
+
   function mount(container, actions, ctx) {
-    var p = (ctx && ctx.appState && ctx.appState.activeProfile) ||
+    var p = (ctx && ctx.profile) || (ctx && ctx.appState && (ctx.appState.activeProfile || ctx.appState.guest)) ||
       { name: 'Guest', color: '#39e0ff', unitSystem: 'metric', speedMode: 'speed' };
     currentProfile = p;
     limits = STRIDE_HUD_COMMON.readBoardLimits(true);
@@ -1042,12 +1655,24 @@
     hrRange = savedPrefs.hrRange;
     hcTimeMode = savedPrefs.hcTimeMode;
     spRange = savedPrefs.spRange;
-    sessionStartAt = Date.now();
+    uniMode = savedPrefs.uniMode;
+    uniSeries = savedPrefs.uniSeries;
+    uniRange = savedPrefs.uniRange;
+    uniScale = savedPrefs.uniScale;
+    sessionStartAt = STRIDE_HUD_COMMON.nowMs();
     lastSampleAt = 0;
     hrSamples = [];
     motionSamples = [];
     elevGainM = 0;
     lastElevDistM = null;
+    topSlots = global.STRIDE_STUDIO_METRICS ? global.STRIDE_STUDIO_METRICS.readSlots(p) : null;
+    topSlotIdx = [0, 0, 0, 0, 0];
+    topSlotLastId = ['', '', '', '', ''];
+    wattSum = 0;
+    wattCount = 0;
+    splitUnitIdx = 0;
+    splitStartDistM = 0;
+    splitStartSec = 0;
     zoneStintIdx = -1;
     zoneStintSec = 0;
     lastStintTickAt = 0;
@@ -1055,24 +1680,26 @@
     lockedZoneIdx = -1;
     overLockedSince = 0;
     longPressConsumed = false;
+    lastRulerImp = null;
     lastIncQuant = -1;
     lastSpdQuant = -1;
     lastHcAreaSig = '';
+    lastUniAreaSig = '';
     lastRenderArgs = null;
 
     hrTracker = STRIDE_HUD_COMMON.createHrTracker(p);
     var initPctInfo = global.STRIDE_HR_ZONES.displayPercent(0, hrTracker.config, p && p.language);
-    var initPctLbl = String(initPctInfo.suffix || '').replace(/^%\s*/, '') || t('stu_hrr_short');
-    var hcParts = buildHrChartParts();
+    var initPctLbl = String(initPctInfo.suffix || '%').replace(/^%\s*/, '') || '%';
+    var hcParts = buildHrChartParts({ H: HC_H, xMax: PLOT_X_MAX, pfx: 'stuhc', withMotionGrid: false });
+    var uniParts = buildHrChartParts({ H: UNI_HR_H, xMax: UNI_X_MAX, pfx: 'stuuni', withMotionGrid: true });
     var isImp = STRIDE_UNITS.isImperial(p);
-    var maxSpdDisp = Math.round(STRIDE_UNITS.kphToDisplay(limits.maxKph, p));
+    var maxSpdExact = STRIDE_UNITS.kphToDisplay(Math.max(2, Number(limits.maxKph) || 19), p);
+    var maxSpdDisp = Math.round(maxSpdExact);
     var midSpdDisp = Math.round(maxSpdDisp * 0.5);
-    var maxGradeVal = Number(limits.maxGrade) || 10;
-    var minGradeVal = Number(limits.minGrade) || 0;
-    var midGradeVal = Math.round(((maxGradeVal + minGradeVal) * 0.5) * 10) / 10;
-    var maxGradeLbl = formatLimitNum(maxGradeVal);
-    var minGradeLbl = formatLimitNum(minGradeVal);
-    var midGradeLbl = formatLimitNum(midGradeVal);
+    var gb = gradeBounds();
+    var maxGradeLbl = formatScaleNum(gb.maxG);
+    var minGradeLbl = formatLimitNum(gb.minG);
+    var midGradeLbl = formatLimitNum(Math.round(((gb.maxG + gb.minG) * 0.5) * 10) / 10);
 
     var root = document.createElement('div');
     root.className = 'hud-root stu-root';
@@ -1080,46 +1707,27 @@
       /* TOP ROW: Clock left + Raised 5-metric pill center + spacer right */
       '<div class="stu-top">' +
         '<div class="stu-clock" data-el="clock">00:00</div>' +
-        '<div class="stu-top-pill">' +
-          '<div class="stu-tm-item">' +
-            '<div class="stu-ico-badge">' + ICO_ROUTE + '</div>' +
-            '<div class="stu-tm-txt"><div class="stu-tm-v" data-el="tDist">0.00</div><div class="stu-tm-k" data-el="tDistU">' + esc(STRIDE_UNITS.distance(0, p).unit) + '</div></div>' +
-          '</div>' +
-          '<div class="stu-tm-item">' +
-            '<div class="stu-ico-badge">' + ICO_CLOCK + '</div>' +
-            '<div class="stu-tm-txt"><div class="stu-tm-v" data-el="tTime">0:00</div><div class="stu-tm-k">' + esc(t('stu_elapsed_short')) + '</div></div>' +
-          '</div>' +
-          '<div class="stu-tm-item pace-hero">' +
-            '<div class="stu-ico-badge">' + ICO_PACE + '</div>' +
-            '<div class="stu-tm-txt"><div class="stu-tm-v" data-el="tPace">--:--</div><div class="stu-tm-k" data-el="tPaceU">' + esc(STRIDE_UNITS.paceUnit(p)) + '</div></div>' +
-          '</div>' +
-          '<div class="stu-tm-item">' +
-            '<div class="stu-ico-badge">' + ICO_FLAME + '</div>' +
-            '<div class="stu-tm-txt"><div class="stu-tm-v" data-el="tCal">0</div><div class="stu-tm-k">kcal</div></div>' +
-          '</div>' +
-          '<div class="stu-tm-item">' +
-            '<div class="stu-ico-badge">' + ICO_MOUNTAIN + '</div>' +
-            '<div class="stu-tm-txt"><div class="stu-tm-v" data-el="tElev">0</div><div class="stu-tm-k" data-el="tElevU">' + esc(isImp ? t('stu_vert_gain_ft') : t('stu_vert_gain_m')) + '</div></div>' +
-          '</div>' +
+        '<div class="stu-top-pill" data-el="topPill">' +
+          buildTopSlotsHtml() +
         '</div>' +
         '<div class="stu-top-spacer"></div>' +
       '</div>' +
 
       /* MIDDLE ROW: Left incline ruler + 2 rounded cards + right speed ruler */
       '<div class="stu-mid">' +
-        '<div class="stu-ruler left">' +
-          '<div class="stu-ruler-track">' +
-            '<div class="stu-ticks" data-el="incTicks">' + buildTicksHtml() + '</div>' +
-            '<div class="stu-ruler-zone zone-up" data-el="incUpZone" style="bottom:18%"></div>' +
-            '<div class="stu-ruler-zone zone-dn" data-el="incDownZone" style="height:18%"></div>' +
-            '<div class="stu-ruler-pill inc" data-el="incPill" style="bottom:18%">' +
+        '<div class="stu-ruler left" data-el="incRuler">' +
+          '<div class="stu-ruler-track" data-el="incTrack">' +
+            '<div class="stu-rscale" data-el="incScale"></div>' +
+            '<div class="stu-ruler-needle inc" data-el="incNeedle" style="bottom:0%">' +
+              '<span class="stu-rn-dot"></span><span class="stu-rn-bar"></span>' +
+            '</div>' +
+            '<div class="stu-ruler-target inc" data-el="incTarget" style="bottom:0%">' +
+              '<span class="stu-rt-dot"></span><span class="stu-rt-badge" data-el="incTargetLbl"></span>' +
+            '</div>' +
+            '<div class="stu-ruler-pill inc" data-el="incPill" style="bottom:0%">' +
               '<div class="stu-rp-val" data-el="incVal">0.0</div>' +
               '<div class="stu-rp-unit">%</div>' +
             '</div>' +
-          '</div>' +
-          '<div class="stu-ruler-foot">' +
-            '<div class="stu-ruler-unit">%</div>' +
-            '<div class="stu-ruler-max" data-el="incRulerMax">' + esc(t('stu_max_short') + ' ' + maxGradeLbl + '%') + '</div>' +
           '</div>' +
         '</div>' +
 
@@ -1132,7 +1740,7 @@
             '<button type="button" class="stu-phase-skip" data-el="phaseSkip">' + esc(t('btn_skip')) + '</button>' +
           '</div>' +
 
-          '<div class="stu-cards-row">' +
+          '<div class="stu-cards-row" data-el="cardsRow">' +
             /* LEFT CARD: Cardio (Page 0: Zone Pills, Page 1: HR Curve) */
             '<div class="stu-card" data-el="leftCard">' +
               '<div class="stu-card-body">' +
@@ -1189,25 +1797,15 @@
                               '<stop offset="0%" stop-color="#64748B"/>' +
                               '<stop offset="100%" stop-color="#64748B"/>' +
                             '</linearGradient>' +
-                            '<linearGradient id="stuHcAreaMaskGrad" data-el="hcAreaMaskGrad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="' + HC_H + '">' +
-                              '<stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.45"/>' +
-                              '<stop offset="60%" stop-color="#FFFFFF" stop-opacity="0.28"/>' +
-                              '<stop offset="88%" stop-color="#FFFFFF" stop-opacity="0.16"/>' +
-                              '<stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.08"/>' +
-                            '</linearGradient>' +
-                            '<mask id="stuHcAreaMask" maskUnits="userSpaceOnUse" x="0" y="0" width="' + SVG_W + '" height="' + HC_H + '">' +
-                              '<rect x="0" y="0" width="' + SVG_W + '" height="' + HC_H + '" fill="url(#stuHcAreaMaskGrad)"/>' +
-                            '</mask>' +
                           '</defs>' +
                           hcParts.vGrid +
                           hcParts.dividers +
                           hcParts.locks +
-                          '<path data-el="hcArea" d="" fill="url(#stuHcAreaGrad)" mask="url(#stuHcAreaMask)"/>' +
-                          '<path data-el="hcHalo" d="" fill="none" stroke="url(#stuHcGrad)" stroke-width="6.5" stroke-opacity="0.26" stroke-linecap="round" stroke-linejoin="round"/>' +
-                          '<path data-el="hcLine" d="" fill="none" stroke="url(#stuHcGrad)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>' +
-                          '<circle data-el="hcEndGlow" cx="0" cy="0" r="8.5" fill="#F59E0B" fill-opacity="0.30" opacity="0"/>' +
-                          '<circle data-el="hcEndDot" cx="0" cy="0" r="4" fill="#F59E0B" opacity="0"/>' +
+                          '<path data-el="hcArea" d="" fill="url(#stuHcAreaGrad)" fill-opacity="0.28"/>' +
+                          '<path data-el="hcHalo" d="" fill="none" stroke="url(#stuHcGrad)" stroke-width="6.5" stroke-opacity="0.26" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>' +
+                          '<path data-el="hcLine" d="" fill="none" stroke="url(#stuHcGrad)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>' +
                         '</svg>' +
+                        '<div class="stu-live-dot hr" data-el="hcEndDot"></div>' +
                         '<div class="stu-hc-overlay" data-el="hcOverlay">' +
                           hcParts.zLbls +
                         '</div>' +
@@ -1240,6 +1838,14 @@
                 '<div class="stu-page" data-el="spPage0">' +
                   '<div class="stu-card-head">' +
                     '<div class="stu-card-title">' + ICO_GAUGE_HEAD + '<span>' + esc(t('stu_card_sp')) + '</span></div>' +
+                    '<div class="stu-head-r">' +
+                      '<div class="stu-sp-sum-item stu-head-watts">' +
+                        '<span class="stu-sum-dot pwr"></span>' +
+                        '<span class="stu-sum-v" data-el="cWatts">0</span>' +
+                        '<span class="stu-sum-u">W</span>' +
+                      '</div>' +
+                      '<button type="button" class="stu-expand-btn" data-el="btnUniOpen0" aria-label="' + esc(t('stu_uni_expand')) + '">' + ICO_EXPAND + '</button>' +
+                    '</div>' +
                   '</div>' +
                   '<div class="stu-sp-summary">' +
                     '<div class="stu-sp-sum-item">' +
@@ -1254,30 +1860,25 @@
                       '<span class="stu-sum-u">%</span>' +
                       '<span class="stu-sum-meta" data-el="cIncMax">' + esc(t('stu_max_label') + ' 0.0%') + '</span>' +
                     '</div>' +
-                    '<div class="stu-sp-sum-item">' +
-                      '<span class="stu-sum-dot pwr"></span>' +
-                      '<span class="stu-sum-v" data-el="cWatts">0</span>' +
-                      '<span class="stu-sum-u">W</span>' +
-                    '</div>' +
                   '</div>' +
                   '<div class="stu-plot-box">' +
                     '<svg viewBox="0 0 ' + SVG_W + ' ' + SP_COMB_H + '" preserveAspectRatio="none">' +
                       '<defs>' +
-                        '<linearGradient id="stuIncGrad" x1="0" y1="0" x2="0" y2="1">' +
+                        '<linearGradient id="stuIncGrad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="' + SP_COMB_H + '">' +
                           '<stop offset="0%" stop-color="#d6b27c" stop-opacity="0.38"/>' +
                           '<stop offset="100%" stop-color="#d6b27c" stop-opacity="0.05"/>' +
                         '</linearGradient>' +
                       '</defs>' +
-                      '<line x1="0" y1="50" x2="' + SVG_W + '" y2="50" stroke="rgba(255,255,255,0.06)" stroke-width="1"/>' +
-                      '<line x1="0" y1="100" x2="' + SVG_W + '" y2="100" stroke="rgba(255,255,255,0.09)" stroke-width="1"/>' +
-                      '<line x1="0" y1="150" x2="' + SVG_W + '" y2="150" stroke="rgba(255,255,255,0.06)" stroke-width="1"/>' +
+                      '<line x1="0" y1="50" x2="' + PLOT_X_MAX + '" y2="50" stroke="rgba(255,255,255,0.06)" stroke-width="1"/>' +
+                      '<line x1="0" y1="100" x2="' + PLOT_X_MAX + '" y2="100" stroke="rgba(255,255,255,0.09)" stroke-width="1"/>' +
+                      '<line x1="0" y1="150" x2="' + PLOT_X_MAX + '" y2="150" stroke="rgba(255,255,255,0.06)" stroke-width="1"/>' +
                       '<path data-el="spCombIncArea" d="" fill="url(#stuIncGrad)"/>' +
-                      '<path data-el="spCombIncLine" d="" fill="none" stroke="#d6b27c" stroke-width="2" stroke-linejoin="round"/>' +
-                      '<path data-el="spCombSpdGlow" d="" fill="none" stroke="#a5f3fc" stroke-width="7" stroke-opacity="0.22" stroke-linecap="round" stroke-linejoin="round"/>' +
-                      '<path data-el="spCombSpdLine" d="" fill="none" stroke="#a5f3fc" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>' +
-                      '<circle data-el="spCombSpdDot" cx="0" cy="0" r="4.5" fill="#ffffff" stroke="#67e8f9" stroke-width="2" opacity="0"/>' +
+                      '<path data-el="spCombIncLine" d="" fill="none" stroke="#d6b27c" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>' +
+                      '<path data-el="spCombSpdGlow" d="" fill="none" stroke="#a5f3fc" stroke-width="7" stroke-opacity="0.22" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>' +
+                      '<path data-el="spCombSpdLine" d="" fill="none" stroke="#a5f3fc" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>' +
                     '</svg>' +
-                    '<div class="stu-ytick l top" data-el="ySpdTop">' + esc(maxSpdDisp) + '</div>' +
+                    '<div class="stu-live-dot spd" data-el="spCombSpdDot"></div>' +
+                    '<div class="stu-ytick l top" data-el="ySpdTop">' + esc(formatScaleNum(maxSpdExact)) + '</div>' +
                     '<div class="stu-ytick l mid" data-el="ySpdMid">' + esc(midSpdDisp) + '</div>' +
                     '<div class="stu-ytick l bot">0</div>' +
                     '<div class="stu-ytick r top" data-el="yIncTop">' + esc(maxGradeLbl) + '%</div>' +
@@ -1294,10 +1895,13 @@
                 '<div class="stu-page" data-el="spPage1" style="display:none">' +
                   '<div class="stu-card-head">' +
                     '<div class="stu-card-title">' + ICO_GAUGE_HEAD + '<span>' + esc(t('stu_card_sp')) + '</span></div>' +
-                    '<div class="stu-sp-sum-item stu-head-watts">' +
-                      '<span class="stu-sum-dot pwr"></span>' +
-                      '<span class="stu-sum-v" data-el="sWatts">0</span>' +
-                      '<span class="stu-sum-u">W</span>' +
+                    '<div class="stu-head-r">' +
+                      '<div class="stu-sp-sum-item stu-head-watts">' +
+                        '<span class="stu-sum-dot pwr"></span>' +
+                        '<span class="stu-sum-v" data-el="sWatts">0</span>' +
+                        '<span class="stu-sum-u">W</span>' +
+                      '</div>' +
+                      '<button type="button" class="stu-expand-btn" data-el="btnUniOpen1" aria-label="' + esc(t('stu_uni_expand')) + '">' + ICO_EXPAND + '</button>' +
                     '</div>' +
                   '</div>' +
                   '<div class="stu-subgraphs">' +
@@ -1306,34 +1910,38 @@
                         '<div><span class="stu-sub-k">' + esc(t('speed')) + '</span><span class="stu-sub-v" data-el="sSpdVal">0.0 ' + esc(STRIDE_UNITS.speedUnit(p)) + '</span></div>' +
                         '<div class="stu-sub-m" data-el="sSpdMeta">' + esc(t('stu_avg_label') + ' 0.0 \u00b7 ' + t('stu_max_label') + ' 0.0') + '</div>' +
                       '</div>' +
-                      '<svg viewBox="0 0 ' + SVG_W + ' ' + SP_SUB_H + '" preserveAspectRatio="none">' +
-                        '<defs>' +
-                          '<linearGradient id="stuSpdGrad" x1="0" y1="0" x2="0" y2="1">' +
-                            '<stop offset="0%" stop-color="#a5f3fc" stop-opacity="0.34"/>' +
-                            '<stop offset="100%" stop-color="#a5f3fc" stop-opacity="0.03"/>' +
-                          '</linearGradient>' +
-                        '</defs>' +
-                        '<path data-el="spSubSpdArea" d="" fill="url(#stuSpdGrad)"/>' +
-                        '<path data-el="spSubSpdLine" d="" fill="none" stroke="#a5f3fc" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>' +
-                        '<circle data-el="spSubSpdDot" cx="0" cy="0" r="3.8" fill="#ffffff" stroke="#67e8f9" stroke-width="2" opacity="0"/>' +
-                      '</svg>' +
+                      '<div class="stu-sp-sub-plot">' +
+                        '<svg viewBox="0 0 ' + SVG_W + ' ' + SP_SUB_H + '" preserveAspectRatio="none">' +
+                          '<defs>' +
+                            '<linearGradient id="stuSpdGrad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="' + SP_SUB_H + '">' +
+                              '<stop offset="0%" stop-color="#a5f3fc" stop-opacity="0.34"/>' +
+                              '<stop offset="100%" stop-color="#a5f3fc" stop-opacity="0.03"/>' +
+                            '</linearGradient>' +
+                          '</defs>' +
+                          '<path data-el="spSubSpdArea" d="" fill="url(#stuSpdGrad)"/>' +
+                          '<path data-el="spSubSpdLine" d="" fill="none" stroke="#a5f3fc" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>' +
+                        '</svg>' +
+                        '<div class="stu-live-dot spd" data-el="spSubSpdDot"></div>' +
+                      '</div>' +
                     '</div>' +
                     '<div class="stu-sp-sub second">' +
                       '<div class="stu-sp-sub-head">' +
                         '<div><span class="stu-sub-k">' + esc(t('stu_incline_short')) + '</span><span class="stu-sub-v" data-el="sIncVal">0.0 %</span></div>' +
                         '<div class="stu-sub-m" data-el="sIncMeta">' + esc(t('stu_max_label') + ' 0.0% \u00b7 ' + t('stu_elev_short') + ' 0 ' + (isImp ? 'ft' : 'm')) + '</div>' +
                       '</div>' +
-                      '<svg viewBox="0 0 ' + SVG_W + ' ' + SP_SUB_H + '" preserveAspectRatio="none">' +
-                        '<defs>' +
-                          '<linearGradient id="stuIncSubGrad" x1="0" y1="0" x2="0" y2="1">' +
-                            '<stop offset="0%" stop-color="#d6b27c" stop-opacity="0.38"/>' +
-                            '<stop offset="100%" stop-color="#d6b27c" stop-opacity="0.04"/>' +
-                          '</linearGradient>' +
-                        '</defs>' +
-                        '<path data-el="spSubIncArea" d="" fill="url(#stuIncSubGrad)"/>' +
-                        '<path data-el="spSubIncLine" d="" fill="none" stroke="#d6b27c" stroke-width="2.4" stroke-linejoin="round"/>' +
-                        '<circle data-el="spSubIncDot" cx="0" cy="0" r="3.8" fill="#ffffff" stroke="#d6b27c" stroke-width="2" opacity="0"/>' +
-                      '</svg>' +
+                      '<div class="stu-sp-sub-plot">' +
+                        '<svg viewBox="0 0 ' + SVG_W + ' ' + SP_SUB_H + '" preserveAspectRatio="none">' +
+                          '<defs>' +
+                            '<linearGradient id="stuIncSubGrad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="' + SP_SUB_H + '">' +
+                              '<stop offset="0%" stop-color="#d6b27c" stop-opacity="0.38"/>' +
+                              '<stop offset="100%" stop-color="#d6b27c" stop-opacity="0.04"/>' +
+                            '</linearGradient>' +
+                          '</defs>' +
+                          '<path data-el="spSubIncArea" d="" fill="url(#stuIncSubGrad)"/>' +
+                          '<path data-el="spSubIncLine" d="" fill="none" stroke="#d6b27c" stroke-width="2.4" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>' +
+                        '</svg>' +
+                        '<div class="stu-live-dot inc" data-el="spSubIncDot"></div>' +
+                      '</div>' +
                     '</div>' +
                   '</div>' +
                   '<div class="stu-chart-foot">' +
@@ -1346,7 +1954,10 @@
                 '<div class="stu-page" data-el="spPage2" style="display:none">' +
                   '<div class="stu-card-head">' +
                     '<div class="stu-card-title">' + ICO_BOLT_HEAD + '<span>' + esc(t('stu_card_stats')) + '</span></div>' +
-                    '<div class="stu-tag-pill">' + esc(t('stu_session_tag')) + '</div>' +
+                    '<div class="stu-head-r">' +
+                      '<div class="stu-tag-pill">' + esc(t('stu_session_tag')) + '</div>' +
+                      '<button type="button" class="stu-expand-btn" data-el="btnUniOpen2" aria-label="' + esc(t('stu_uni_expand')) + '">' + ICO_EXPAND + '</button>' +
+                    '</div>' +
                   '</div>' +
                   '<div class="stu-st-top">' +
                     '<div class="stu-st-pwr">' +
@@ -1391,34 +2002,141 @@
               '</div>' +
             '</div>' +
           '</div>' +
-        '</div>' +
 
-        '<div class="stu-ruler right">' +
-          '<div class="stu-ruler-track">' +
-            '<div class="stu-ticks" data-el="spdTicks">' + buildTicksHtml() + '</div>' +
-            '<div class="stu-ruler-zone zone-up" data-el="spdUpZone" style="bottom:18%"></div>' +
-            '<div class="stu-ruler-zone zone-dn" data-el="spdDownZone" style="height:18%"></div>' +
-            '<div class="stu-ruler-pill spd" data-el="spdPill" style="bottom:18%">' +
-              '<div class="stu-rp-val" data-el="spdVal">0.0</div>' +
-              '<div class="stu-rp-unit" data-el="spdPillUnit">' + esc(STRIDE_UNITS.speedUnit(p)) + '</div>' +
-              '<div class="stu-rp-sub" data-el="spdPillSub">' + esc(t('stu_avg_label') + ' 0.0') + '</div>' +
+          /* UNIFIED PANORAMIC CARD: Stacked HR + Speed & Incline (deduplicated) */
+          '<div class="stu-card stu-uni-card" data-el="uniCard" style="display:none">' +
+            '<div class="stu-uni-head">' +
+              '<div class="stu-uni-hr-head">' +
+                '<div class="stu-uni-hm">' +
+                  '<span class="stu-uni-bpm" data-el="uniBpm">--</span>' +
+                  '<span class="stu-hc-sublbl"><span class="stu-hc-heart" data-el="uniHeart">' + ICO_HEART_SM + '</span><span>BPM</span></span>' +
+                '</div>' +
+                '<div class="stu-uni-hm">' +
+                  '<span class="stu-uni-mval" data-el="uniPctVal">--</span>' +
+                  '<span class="stu-hc-sublbl" data-el="uniPctLbl">' + esc(initPctLbl) + '</span>' +
+                '</div>' +
+                '<button type="button" class="stu-uni-hm stu-uni-timebtn" data-el="uniTimeBtn">' +
+                  '<span class="stu-uni-mval" data-el="uniTimeVal">--:--</span>' +
+                  '<span class="stu-hc-sublbl" data-el="uniTimeLbl">' + esc(hcTimeMode === 'session' ? t('stu_session_tag') : t('stu_time_in_zone')) + '</span>' +
+                '</button>' +
+              '</div>' +
+              '<div class="stu-uni-mot-head">' +
+                '<button type="button" class="stu-uni-stat spd" data-el="uniPillSpd">' +
+                  '<span class="stu-uni-srow"><span class="stu-uni-dot spd"></span><span class="stu-uni-sval" data-el="uniMaxSpd">0.0</span></span>' +
+                  '<span class="stu-hc-sublbl">' + esc(t('stu_max_short') + ' ') + '<span data-el="uniSpdUnitLbl">' + esc(STRIDE_UNITS.speedUnit(p).toUpperCase()) + '</span></span>' +
+                '</button>' +
+                '<button type="button" class="stu-uni-stat inc" data-el="uniPillInc">' +
+                  '<span class="stu-uni-srow"><span class="stu-uni-dot inc"></span><span class="stu-uni-sval" data-el="uniMaxInc">0.0%</span></span>' +
+                  '<span class="stu-hc-sublbl">' + esc(t('stu_max_short') + ' ' + t('stu_incline_short')) + '</span>' +
+                '</button>' +
+                '<button type="button" class="stu-uni-stat pwr" data-el="uniPillPwr">' +
+                  '<span class="stu-uni-srow"><span class="stu-uni-dot pwr"></span><span class="stu-uni-sval" data-el="uniValPwr">0</span><span class="stu-uni-su">W</span></span>' +
+                  '<span class="stu-hc-sublbl">' + esc(t('power')) + '</span>' +
+                '</button>' +
+                '<button type="button" class="stu-expand-btn" data-el="btnUniClose" aria-label="' + esc(t('stu_uni_collapse')) + '">' + ICO_COLLAPSE + '</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="stu-uni-segbar-wrap">' +
+              '<div class="stu-segbar" data-el="uniSegBar">' + uniParts.segBarHtml + '</div>' +
+            '</div>' +
+            '<div class="stu-uni-panel stu-uni-hr-panel" data-el="uniHrPanel">' +
+              '<div class="stu-hr-plot">' +
+                '<div class="stu-hr-plot-main">' +
+                  '<svg viewBox="0 0 ' + UNI_W + ' ' + UNI_HR_H + '" preserveAspectRatio="none">' +
+                    '<defs>' +
+                      '<linearGradient id="stuUniHrGrad" gradientUnits="userSpaceOnUse" x1="0" y1="' + UNI_HR_H + '" x2="0" y2="0">' +
+                        uniParts.gradStops +
+                      '</linearGradient>' +
+                      '<linearGradient id="stuUniHrAreaGrad" data-el="uniHrAreaGrad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="' + UNI_X_MAX + '" y2="0">' +
+                        '<stop offset="0%" stop-color="#64748B"/>' +
+                        '<stop offset="100%" stop-color="#64748B"/>' +
+                      '</linearGradient>' +
+                    '</defs>' +
+                    uniParts.vGrid +
+                    uniParts.dividers +
+                    uniParts.locks +
+                    '<path data-el="uniHrArea" d="" fill="url(#stuUniHrAreaGrad)" fill-opacity="0.28"/>' +
+                    '<path data-el="uniHrHalo" d="" fill="none" stroke="url(#stuUniHrGrad)" stroke-width="6.5" stroke-opacity="0.26" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>' +
+                    '<path data-el="uniHrLine" d="" fill="none" stroke="url(#stuUniHrGrad)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>' +
+                  '</svg>' +
+                  '<div class="stu-live-dot hr" data-el="uniHrEndDot"></div>' +
+                  '<div class="stu-hc-overlay">' +
+                    '<div class="stu-uni-cap">' + esc(t('stu_uni_hr_title')) + '</div>' +
+                    '<div data-el="uniZoneOverlay">' + uniParts.zLbls + '</div>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="stu-velev" data-el="uniVelev">' +
+                  '<div class="stu-velev-inner">' +
+                    '<div class="stu-velev-segs">' + uniParts.velevSegs + '</div>' +
+                    '<div class="stu-velev-knob" data-el="uniElevKnob"></div>' +
+                  '</div>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="stu-uni-panel stu-uni-mot-panel">' +
+              '<div class="stu-hr-plot">' +
+                '<div class="stu-hr-plot-main">' +
+                  '<svg viewBox="0 0 ' + UNI_W + ' ' + UNI_MOT_H + '" preserveAspectRatio="none">' +
+                    '<defs>' +
+                      '<linearGradient id="stuUniIncGrad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="' + UNI_MOT_H + '">' +
+                        '<stop offset="0%" stop-color="#d6b27c" stop-opacity="0.36"/>' +
+                        '<stop offset="100%" stop-color="#d6b27c" stop-opacity="0.04"/>' +
+                      '</linearGradient>' +
+                    '</defs>' +
+                    uniParts.motVGrid +
+                    uniParts.motHGrid +
+                    '<path data-el="uniIncArea" d="" fill="url(#stuUniIncGrad)"/>' +
+                    '<path data-el="uniIncLine" d="" fill="none" stroke="#d6b27c" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>' +
+                    '<path data-el="uniPwrLine" d="" fill="none" stroke="#fbbf24" stroke-width="2.2" stroke-opacity="0.92" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>' +
+                    '<path data-el="uniSpdGlow" d="" fill="none" stroke="#a5f3fc" stroke-width="6.5" stroke-opacity="0.22" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>' +
+                    '<path data-el="uniSpdLine" d="" fill="none" stroke="#a5f3fc" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>' +
+                  '</svg>' +
+                  '<div class="stu-live-dot pwr" data-el="uniPwrDot"></div>' +
+                  '<div class="stu-live-dot spd" data-el="uniSpdDot"></div>' +
+                  '<div class="stu-hc-overlay">' +
+                    '<div class="stu-uni-cap">' + esc(t('stu_uni_mot_title')) + '</div>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="stu-uni-mot-side">' +
+                  '<div class="stu-uni-yt" data-el="uniYTop"></div>' +
+                  '<div class="stu-uni-yt" data-el="uniYBot"></div>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="stu-chart-foot">' +
+              '<div class="stu-axis" data-el="uniAxis"><span>' + esc(t('stu_axis_min', { n: 10 })) + '</span><span>' + esc(t('stu_axis_min', { n: 8 })) + '</span><span>' + esc(t('stu_axis_min', { n: 6 })) + '</span><span>' + esc(t('stu_axis_min', { n: 4 })) + '</span><span>' + esc(t('stu_axis_min', { n: 2 })) + '</span><span>' + esc(t('hc_now_short')) + '</span></div>' +
+              '<div class="stu-foot-ctrls">' +
+                '<button type="button" class="stu-range-cycle stu-scale-btn" data-el="uniScaleBtn"><span data-el="uniScaleBtnLbl">' + esc(scaleLabel(uniScale)) + '</span></button>' +
+                buildRangeCycleHtml('uniRangeBtn', uniRange) +
+              '</div>' +
             '</div>' +
           '</div>' +
-          '<div class="stu-ruler-foot">' +
-            '<div class="stu-ruler-unit" data-el="spdRulerUnit">' + esc(STRIDE_UNITS.speedUnit(p).toUpperCase()) + '</div>' +
-            '<div class="stu-ruler-max" data-el="spdRulerMax">' + esc(t('stu_max_short') + ' ' + maxSpdDisp) + '</div>' +
+        '</div>' +
+
+        '<div class="stu-ruler right" data-el="spdRuler">' +
+          '<div class="stu-ruler-track" data-el="spdTrack">' +
+            '<div class="stu-rscale" data-el="spdScale"></div>' +
+            '<div class="stu-ruler-needle spd" data-el="spdNeedle" style="bottom:0%">' +
+              '<span class="stu-rn-bar"></span><span class="stu-rn-dot"></span>' +
+            '</div>' +
+            '<div class="stu-ruler-target spd" data-el="spdTarget" style="bottom:0%">' +
+              '<span class="stu-rt-badge" data-el="spdTargetLbl"></span><span class="stu-rt-dot"></span>' +
+            '</div>' +
+            '<div class="stu-ruler-pill spd" data-el="spdPill" style="bottom:0%">' +
+              '<div class="stu-rp-val" data-el="spdVal">0.0</div>' +
+              '<div class="stu-rp-unit" data-el="spdPillUnit">' + esc(STRIDE_UNITS.speedUnit(p)) + '</div>' +
+            '</div>' +
           '</div>' +
         '</div>' +
       '</div>' +
 
-      /* BOTTOM ROW: Console MPH pill + Cool Down on left, standalone PAUSE bottom-right */
+      /* BOTTOM ROW: Compact Console MPH pill left, standalone PAUSE bottom-right */
       '<div class="stu-bot">' +
         '<div class="stu-bot-left">' +
           '<div class="stu-key-pill spd">' +
             '<span class="stu-kp-k">' + esc(t('stu_console_short')) + '</span>' +
             '<span class="stu-kp-v"><span data-el="bKeyMph">0.0</span><small>MPH</small></span>' +
           '</div>' +
-          '<button type="button" class="stu-cd-btn hidden" data-el="btnCooldown">' + ICO_COOLDOWN + '<span>' + esc(t('btn_cooldown')) + '</span></button>' +
         '</div>' +
         '<button type="button" class="stu-stop-btn" data-el="btnStop">' + esc(t('btn_pause')) + '</button>' +
       '</div>';
@@ -1427,25 +2145,45 @@
 
     function q(name) { return root.querySelector('[data-el="' + name + '"]'); }
     els = {
+      root: root,
       clock: q('clock'),
-      tDist: q('tDist'), tDistU: q('tDistU'), tTime: q('tTime'), tPace: q('tPace'), tPaceU: q('tPaceU'),
-      tCal: q('tCal'), tElev: q('tElev'), tElevU: q('tElevU'),
-      incTicks: q('incTicks'), incUpZone: q('incUpZone'), incDownZone: q('incDownZone'), incPill: q('incPill'), incVal: q('incVal'),
-      spdTicks: q('spdTicks'), spdUpZone: q('spdUpZone'), spdDownZone: q('spdDownZone'), spdPill: q('spdPill'), spdVal: q('spdVal'),
-      spdPillUnit: q('spdPillUnit'), spdPillSub: q('spdPillSub'), spdRulerUnit: q('spdRulerUnit'),
-      incRulerMax: q('incRulerMax'), spdRulerMax: q('spdRulerMax'),
+      topPill: q('topPill'),
+      incRuler: q('incRuler'), incTrack: q('incTrack'), incScale: q('incScale'), incNeedle: q('incNeedle'),
+      incTarget: q('incTarget'), incTargetLbl: q('incTargetLbl'), incPill: q('incPill'), incVal: q('incVal'),
+      spdRuler: q('spdRuler'), spdTrack: q('spdTrack'), spdScale: q('spdScale'), spdNeedle: q('spdNeedle'),
+      spdTarget: q('spdTarget'), spdTargetLbl: q('spdTargetLbl'), spdPill: q('spdPill'), spdVal: q('spdVal'),
+      spdPillUnit: q('spdPillUnit'),
       ySpdTop: q('ySpdTop'), ySpdMid: q('ySpdMid'), yIncTop: q('yIncTop'), yIncMid: q('yIncMid'), yIncBot: q('yIncBot'),
       phaseBar: q('phaseBar'), phaseTag: q('phaseTag'), phaseTime: q('phaseTime'), phaseSkip: q('phaseSkip'),
+      cardsRow: q('cardsRow'),
       leftCard: q('leftCard'), rightCard: q('rightCard'),
+      btnUniOpen0: q('btnUniOpen0'), btnUniOpen1: q('btnUniOpen1'), btnUniOpen2: q('btnUniOpen2'),
+      uniCard: q('uniCard'), btnUniClose: q('btnUniClose'),
+      uniBpm: q('uniBpm'), uniHeart: q('uniHeart'),
+      uniPctVal: q('uniPctVal'), uniPctLbl: q('uniPctLbl'),
+      uniTimeBtn: q('uniTimeBtn'), uniTimeVal: q('uniTimeVal'), uniTimeLbl: q('uniTimeLbl'),
+      uniPillSpd: q('uniPillSpd'), uniMaxSpd: q('uniMaxSpd'), uniSpdUnitLbl: q('uniSpdUnitLbl'),
+      uniPillInc: q('uniPillInc'), uniMaxInc: q('uniMaxInc'),
+      uniPillPwr: q('uniPillPwr'), uniValPwr: q('uniValPwr'),
+      uniSegBar: q('uniSegBar'), uniHrPanel: q('uniHrPanel'),
+      uniHrAreaGrad: q('uniHrAreaGrad'), uniHrArea: q('uniHrArea'),
+      uniIncArea: q('uniIncArea'), uniIncLine: q('uniIncLine'),
+      uniPwrLine: q('uniPwrLine'), uniPwrDot: q('uniPwrDot'),
+      uniSpdGlow: q('uniSpdGlow'), uniSpdLine: q('uniSpdLine'), uniSpdDot: q('uniSpdDot'),
+      uniHrHalo: q('uniHrHalo'), uniHrLine: q('uniHrLine'), uniHrEndDot: q('uniHrEndDot'),
+      uniZoneOverlay: q('uniZoneOverlay'), uniYTop: q('uniYTop'), uniYBot: q('uniYBot'),
+      uniVelev: q('uniVelev'), uniElevKnob: q('uniElevKnob'),
+      uniAxis: q('uniAxis'), uniScaleBtn: q('uniScaleBtn'), uniScaleBtnLbl: q('uniScaleBtnLbl'),
+      uniRangeBtn: q('uniRangeBtn'), uniRangeBtnLbl: q('uniRangeBtnLbl'),
       hrPage0: q('hrPage0'), hrPage1: q('hrPage1'), spPage0: q('spPage0'), spPage1: q('spPage1'), spPage2: q('spPage2'),
       hzStintPill: q('hzStintPill'), hzBpm: q('hzBpm'), hzPct: q('hzPct'), hzRangeLbl: q('hzRangeLbl'), hzRangeVal: q('hzRangeVal'), zPills: q('zPills'),
       hcBpm: q('hcBpm'), hcHeart: q('hcHeart'),
       hcPctVal: q('hcPctVal'), hcPctLbl: q('hcPctLbl'),
       hcTimeBtn: q('hcTimeBtn'), hcTimeVal: q('hcTimeVal'), hcTimeLbl: q('hcTimeLbl'),
       hcSegBar: q('hcSegBar'),
-      hcAreaGrad: q('hcAreaGrad'), hcAreaMaskGrad: q('hcAreaMaskGrad'),
+      hcAreaGrad: q('hcAreaGrad'),
       hcArea: q('hcArea'), hcHalo: q('hcHalo'), hcLine: q('hcLine'),
-      hcEndGlow: q('hcEndGlow'), hcEndDot: q('hcEndDot'), hcOverlay: q('hcOverlay'),
+      hcEndDot: q('hcEndDot'), hcOverlay: q('hcOverlay'),
       hcElevKnob: q('hcElevKnob'), hcAxis: q('hcAxis'),
       hcRangeBtn: q('hcRangeBtn'), hcRangeBtnLbl: q('hcRangeBtnLbl'),
       spCombRangeBtn: q('spCombRangeBtn'), spCombRangeBtnLbl: q('spCombRangeBtnLbl'),
@@ -1462,7 +2200,6 @@
       stHrUnit: q('stHrUnit'), stHrAvg: q('stHrAvg'), stHrMax: q('stHrMax'),
       leftDots: q('leftDots'), rightDots: q('rightDots'),
       bKeyMph: q('bKeyMph'),
-      btnCooldown: q('btnCooldown'),
       btnStop: q('btnStop')
     };
 
@@ -1500,20 +2237,65 @@
     mapByAttr(els.hcSegBar.querySelectorAll('[data-stuhcseg]'), 'data-stuhcseg', hcSegs);
     mapByAttr(els.hcSegBar.querySelectorAll('[data-stuhcsegp]'), 'data-stuhcsegp', hcSegPs);
     mapByAttr(els.hcSegBar.querySelectorAll('[data-stuhcsegt]'), 'data-stuhcsegt', hcSegTs);
-    mapByAttr(els.hrPage1.querySelectorAll('[data-stuvelevseg]'), 'data-stuvelevseg', velevSegs);
+    mapByAttr(els.hrPage1.querySelectorAll('[data-stuhcvelevseg]'), 'data-stuhcvelevseg', velevSegs);
+
+    var uniSegs = [];
+    var uniSegPs = [];
+    var uniSegTs = [];
+    var uniVelevSegs = [];
+    var uniZLbls = els.uniZoneOverlay.querySelectorAll('[data-stuunizlbl]');
+    mapByAttr(els.uniSegBar.querySelectorAll('[data-stuuniseg]'), 'data-stuuniseg', uniSegs);
+    mapByAttr(els.uniSegBar.querySelectorAll('[data-stuunisegp]'), 'data-stuunisegp', uniSegPs);
+    mapByAttr(els.uniSegBar.querySelectorAll('[data-stuunisegt]'), 'data-stuunisegt', uniSegTs);
+    mapByAttr(els.uniVelev.querySelectorAll('[data-stuunivelevseg]'), 'data-stuunivelevseg', uniVelevSegs);
+
+    var tSlots = [];
+    var tIcos = [];
+    var tVals = [];
+    var tLbls = [];
+    var tDots = [];
+    if (els.topPill) {
+      mapByAttr(els.topPill.querySelectorAll('[data-stutslot]'), 'data-stutslot', tSlots);
+      mapByAttr(els.topPill.querySelectorAll('[data-stutico]'), 'data-stutico', tIcos);
+      mapByAttr(els.topPill.querySelectorAll('[data-stutval]'), 'data-stutval', tVals);
+      mapByAttr(els.topPill.querySelectorAll('[data-stutlbl]'), 'data-stutlbl', tLbls);
+      var dotGroups = els.topPill.querySelectorAll('[data-stutdots]');
+      for (var dg = 0; dg < dotGroups.length; dg++) {
+        var dIdx = parseInt(dotGroups[dg].getAttribute('data-stutdots'), 10);
+        if (!isNaN(dIdx)) tDots[dIdx] = dotGroups[dg].querySelectorAll('.stu-tm-dot');
+      }
+    }
 
     cache = {
-      incTickNodes: els.incTicks.querySelectorAll('.stu-tick'),
-      spdTickNodes: els.spdTicks.querySelectorAll('.stu-tick'),
+      tIcos: tIcos, tVals: tVals, tLbls: tLbls, tDots: tDots,
       zSlots: zSlots, zPills: zPills, zTxts: zTxts,
       hcSegs: hcSegs, hcSegPs: hcSegPs, hcSegTs: hcSegTs,
       velevSegs: velevSegs,
+      uniSegs: uniSegs, uniSegPs: uniSegPs, uniSegTs: uniSegTs,
+      uniVelevSegs: uniVelevSegs, uniZLbls: uniZLbls,
       hcLockRects: els.hrPage1.querySelectorAll('[data-stuhclock]'),
+      uniLockRects: els.uniHrPanel.querySelectorAll('[data-stuunilock]'),
       hcZLbls: hcZLbls,
       stZRows: stZRows, stZFills: stZFills, stZEdges: stZEdges, stZPcts: stZPcts, stZTimes: stZTimes,
       leftDots: els.leftDots.querySelectorAll('.stu-dot-btn'),
       rightDots: els.rightDots.querySelectorAll('.stu-dot-btn')
     };
+
+    // Tap-to-cycle on top-bar slots configured with 2 or 3 metrics
+    if (topSlots) {
+      for (var tsi = 0; tsi < tSlots.length; tsi++) {
+        if (tSlots[tsi] && topSlots[tsi] && topSlots[tsi].length > 1) {
+          (function (slotIdx) {
+            STRIDE_TOUCH.tap(tSlots[slotIdx], function () {
+              topSlotIdx[slotIdx] = (topSlotIdx[slotIdx] + 1) % topSlots[slotIdx].length;
+              if (lastRenderArgs && lastRenderArgs.topData) {
+                syncTopSlotsDom(lastRenderArgs.topData, lastRenderArgs.profile);
+              }
+            });
+          })(tsi);
+        }
+      }
+    }
 
     // Long-press on Zone pills to lock/unlock target zone
     longPressGroup = STRIDE_HUD_COMMON.createLongPressGroup();
@@ -1550,11 +2332,11 @@
         if (isHr) {
           hrRange = nextRange(hrRange);
           savePref({ hrRange: hrRange });
-          updateHrChartSvg(Date.now());
+          updateHrChartSvg(STRIDE_HUD_COMMON.nowMs());
         } else {
           spRange = nextRange(spRange);
           savePref({ spRange: spRange });
-          updateMotionCharts(Date.now());
+          updateMotionCharts(STRIDE_HUD_COMMON.nowMs());
         }
       });
     }
@@ -1603,22 +2385,74 @@
       syncCardPages();
     });
 
-    // Safe controls (PAUSE, COOL DOWN, invisible above/below ruler step zones, Phase Skip)
-    (STRIDE_TOUCH.tapInstant || STRIDE_TOUCH.tap)(els.btnStop, function () { actions.pause(); });
-    STRIDE_TOUCH.tap(els.btnCooldown, function () {
-      if (els.btnCooldown.classList.contains('active') || els.btnCooldown.classList.contains('hidden')) return;
-      actions.endWorkout();
+    // Unified panoramic chart toggle + series pills + range & scale buttons
+    function openUniMode(e) {
+      stopBubble(e);
+      uniMode = 1;
+      savePref({ uniMode: 1 });
+      syncCardPages();
+    }
+    var uniOpenBtns = [els.btnUniOpen0, els.btnUniOpen1, els.btnUniOpen2];
+    for (var uoi = 0; uoi < uniOpenBtns.length; uoi++) {
+      isolateTap(uniOpenBtns[uoi]);
+      STRIDE_TOUCH.tap(uniOpenBtns[uoi], openUniMode);
+    }
+    isolateTap(els.btnUniClose);
+    STRIDE_TOUCH.tap(els.btnUniClose, function (e) {
+      stopBubble(e);
+      uniMode = 0;
+      savePref({ uniMode: 0 });
+      syncCardPages();
     });
-    STRIDE_TOUCH.stepper(els.incUpZone, function (d) { actions.stepIncline(d); }, 0.5, 1.0);
-    STRIDE_TOUCH.stepper(els.incDownZone, function (d) { actions.stepIncline(d); }, -0.5, -1.0);
-    STRIDE_TOUCH.stepper(els.spdUpZone, function (isCoarse) {
-      var st = STRIDE_UNITS.speedStepsKph(currentProfile);
-      actions.stepSpeed(isCoarse ? st.coarse : st.fine);
-    }, false, true);
-    STRIDE_TOUCH.stepper(els.spdDownZone, function (isCoarse) {
-      var st = STRIDE_UNITS.speedStepsKph(currentProfile);
-      actions.stepSpeed(-(isCoarse ? st.coarse : st.fine));
-    }, false, true);
+    function bindUniSeriesToggle(btn, key) {
+      isolateTap(btn);
+      STRIDE_TOUCH.tap(btn, function (e) {
+        stopBubble(e);
+        if (uniSeries[key] && countUniSeries(uniSeries) <= 1) return;
+        uniSeries[key] = !uniSeries[key];
+        savePref({ uniSeries: serializeUniSeries(uniSeries) });
+        updateUniChart(STRIDE_HUD_COMMON.nowMs());
+        if (lastRenderArgs) {
+          var uW = lastRenderArgs.topData ? lastRenderArgs.topData.watts : STRIDE_HUD_COMMON.estimateWatts(lastRenderArgs.s.speedKph, lastRenderArgs.s.inclinePct);
+          syncUniReadoutsDom(lastRenderArgs.now, lastRenderArgs.s, lastRenderArgs.hr, lastRenderArgs.profile, uW);
+        }
+      });
+    }
+    isolateTap(els.uniTimeBtn);
+    STRIDE_TOUCH.tap(els.uniTimeBtn, function (e) {
+      stopBubble(e);
+      hcTimeMode = (hcTimeMode === 'zone') ? 'session' : 'zone';
+      savePref({ hcTimeMode: hcTimeMode });
+      if (lastRenderArgs) {
+        var tW = lastRenderArgs.topData ? lastRenderArgs.topData.watts : STRIDE_HUD_COMMON.estimateWatts(lastRenderArgs.s.speedKph, lastRenderArgs.s.inclinePct);
+        syncUniReadoutsDom(lastRenderArgs.now, lastRenderArgs.s, lastRenderArgs.hr, lastRenderArgs.profile, tW);
+      }
+    });
+    bindUniSeriesToggle(els.uniPillSpd, 'spd');
+    bindUniSeriesToggle(els.uniPillInc, 'inc');
+    bindUniSeriesToggle(els.uniPillPwr, 'pwr');
+    isolateTap(els.uniRangeBtn);
+    STRIDE_TOUCH.tap(els.uniRangeBtn, function (e) {
+      stopBubble(e);
+      uniRange = nextRange(uniRange);
+      savePref({ uniRange: uniRange });
+      updateUniChart(STRIDE_HUD_COMMON.nowMs());
+    });
+    isolateTap(els.uniScaleBtn);
+    STRIDE_TOUCH.tap(els.uniScaleBtn, function (e) {
+      stopBubble(e);
+      uniScale = (uniScale === 'max') ? 'auto' : 'max';
+      savePref({ uniScale: uniScale });
+      updateUniChart(STRIDE_HUD_COMMON.nowMs());
+    });
+
+    // Safe controls (PAUSE, sleek graduated side rulers bound on full column, Phase Skip)
+    (STRIDE_TOUCH.tapInstant || STRIDE_TOUCH.tap)(els.btnStop, function () { actions.pause(); });
+    rebuildRulerScales(p);
+    bindRulerTrack(els.incRuler, els.incTrack, els.incPill, els.incTarget, els.incTargetLbl, false, actions);
+    bindRulerTrack(els.spdRuler, els.spdTrack, els.spdPill, els.spdTarget, els.spdTargetLbl, true, actions);
+    global.addEventListener('blur', clearRulerTimers);
+    if (global.document) global.document.addEventListener('visibilitychange', clearRulerTimers);
     STRIDE_TOUCH.tap(els.phaseSkip, function (e) {
       stopBubble(e);
       if (els.phaseBar.classList.contains('cooldown')) actions.skipCooldown();
@@ -1635,16 +2469,37 @@
     var p = currentProfile;
     var s = STRIDE_HUD_COMMON.normalize(rawState);
     var g = (ctx && ctx.global) || {};
-    var now = Date.now();
+    var now = STRIDE_HUD_COMMON.nowMs();
     var isImp = STRIDE_UNITS.isImperial(p);
+
+    // Cancel any active ruler hold timer immediately on pause, countdown, or DMK
+    if (!s.isMoving || s.awaitingStart || s.dmk) {
+      clearRulerTimers();
+    }
 
     // Top-left clock
     setText(els.clock, global.STRIDE_I18N.formatClock(new Date(), g.clock24h !== false));
 
-    // Positive elevation gain integration
+    // Positive elevation gain + watts average + current split tracking
     if (lastElevDistM !== null) {
       if (s.distanceM < lastElevDistM - 5) {
         elevGainM = 0;
+        wattSum = 0;
+        wattCount = 0;
+        splitUnitIdx = 0;
+        splitStartDistM = s.distanceM;
+        splitStartSec = s.elapsedSec;
+        hrSamples = [];
+        motionSamples = [];
+        zoneStintIdx = -1;
+        zoneStintSec = 0;
+        lastStintTickAt = 0;
+        lastStintHrAt = 0;
+        overLockedSince = 0;
+        sessionStartAt = now;
+        lastSampleAt = 0;
+        if (hrTracker) hrTracker.destroy();
+        hrTracker = STRIDE_HUD_COMMON.createHrTracker(p);
       } else {
         var dM = s.distanceM - lastElevDistM;
         if (dM > 0 && dM < 50 && s.inclinePct > 0) {
@@ -1656,16 +2511,25 @@
     var elevDisp = isImp ? Math.round(elevGainM * 3.28084) : Math.round(elevGainM);
     var elevUnitShort = isImp ? 'ft' : 'm';
 
-    // Top floating telemetry pill (5 items)
-    var dist = STRIDE_UNITS.distance(s.distanceM, p);
-    setText(els.tDist, dist.value);
-    setText(els.tDistU, dist.unit);
-    setText(els.tTime, STRIDE_UNITS.mmss(s.elapsedSec));
-    setText(els.tPace, STRIDE_UNITS.paceNumber(s.speedKph, p));
-    setText(els.tPaceU, STRIDE_UNITS.paceUnit(p));
-    setText(els.tCal, STRIDE_UNITS.formatInt(s.caloriesKcal, p && p.language));
-    setText(els.tElev, String(elevDisp));
-    setText(els.tElevU, isImp ? t('stu_vert_gain_ft') : t('stu_vert_gain_m'));
+    var watts = STRIDE_HUD_COMMON.estimateWatts(s.speedKph, s.inclinePct);
+    if (s.isMoving && !s.awaitingStart && !s.dmk && s.speedKph > 0.1) {
+      wattSum += watts;
+      wattCount++;
+    }
+    var avgWatts = wattCount > 0 ? Math.round(wattSum / wattCount) : watts;
+
+    var unitLenM = isImp ? 1609.344 : 1000;
+    var curUnitIdx = Math.floor(Math.max(0, s.distanceM) / unitLenM);
+    if (curUnitIdx !== splitUnitIdx) {
+      splitUnitIdx = curUnitIdx;
+      splitStartDistM = s.distanceM;
+      splitStartSec = s.elapsedSec;
+    }
+    var splitDistM = s.distanceM - splitStartDistM;
+    var splitDtSec = s.elapsedSec - splitStartSec;
+    var splitKph = (splitDistM >= 20 && splitDtSec >= 3)
+      ? ((splitDistM / splitDtSec) * 3.6)
+      : s.speedKph;
 
     // Refresh board limits dynamically (cached <= 8 s, instant when boardOk becomes true)
     var nextLim = STRIDE_HUD_COMMON.readBoardLimits(false, s.boardOk);
@@ -1673,27 +2537,23 @@
     if (limitsChanged) {
       limits = nextLim;
       lastLimitsSig = nextLim.sig;
-      lastIncQuant = -1;
-      lastSpdQuant = -1;
-      syncLimitsDom(p);
+      rebuildRulerScales(p);
+    } else if (isImp !== lastRulerImp) {
+      rebuildRulerScales(p);
     }
 
-    // Side vertical graduated rulers with overlaid pills
-    var minG = limits.minGrade || 0;
-    var maxG = limits.maxGrade || 10;
-    if (maxG <= minG) maxG = minG + 10;
-    var incFrac = (s.inclinePct - minG) / (maxG - minG);
-    lastIncQuant = updateRuler(cache.incTickNodes, els.incPill, els.incVal, els.incUpZone, els.incDownZone, incFrac, s.inclinePct.toFixed(1), true, lastIncQuant);
+    // Side graduated elevator rulers (exact needle + opaque floating pill)
+    var gb = gradeBounds();
+    var incFrac = (s.inclinePct - gb.minG) / (gb.maxG - gb.minG);
+    setText(els.incVal, s.inclinePct.toFixed(1));
+    lastIncQuant = updateRulerPos(els.incNeedle, els.incPill, incFrac, lastIncQuant);
 
-    var maxKph = Math.max(2, limits.maxKph || 16);
+    var maxKph = Math.max(2, Number(limits.maxKph) || 19);
     var spdFrac = s.speedKph / maxKph;
     var spdText = STRIDE_UNITS.speedNumber(s.speedKph, p);
-    setClassName(els.spdVal, 'stu-rp-val both');
+    setText(els.spdVal, spdText);
     setText(els.spdPillUnit, STRIDE_UNITS.speedUnit(p));
-    setText(els.spdPillSub, t('stu_avg_label') + ' ' + STRIDE_UNITS.speedNumber(s.avgSpeedKph, p));
-    setStyle(els.spdPillSub, 'display', 'block');
-    lastSpdQuant = updateRuler(cache.spdTickNodes, els.spdPill, els.spdVal, els.spdUpZone, els.spdDownZone, spdFrac, spdText, false, lastSpdQuant);
-    setText(els.spdRulerUnit, STRIDE_UNITS.speedUnit(p).toUpperCase());
+    lastSpdQuant = updateRulerPos(els.spdNeedle, els.spdPill, spdFrac, lastSpdQuant);
 
     // Compact floating phase banner (warmup / cooldown)
     if ((s.mode === 'warmup' || s.mode === 'cooldown') && !s.awaitingStart && s.phaseLeftSec > 0) {
@@ -1703,12 +2563,6 @@
       setText(els.phaseTime, STRIDE_UNITS.mmss(s.phaseLeftSec));
     } else {
       setClassName(els.phaseBar, 'stu-phase-bar');
-    }
-    if (els.btnCooldown) {
-      var isMovingMode = (s.mode === 'warmup' || s.mode === 'running' || s.mode === 'cooldown');
-      var showCooldown = isMovingMode && !s.awaitingStart && !s.dmk && (s.mode === 'cooldown' || hasProfileCooldown(p));
-      toggleClass(els.btnCooldown, 'hidden', !showCooldown);
-      toggleClass(els.btnCooldown, 'active', s.mode === 'cooldown');
     }
 
     // Stabilized HR zone tracker + continuous stint timer (resets on every zone entry)
@@ -1727,7 +2581,27 @@
       zoneStintSec = 0;
     }
     lastStintTickAt = now;
-    lastRenderArgs = { now: now, s: s, hr: hr, profile: p, elevDisp: elevDisp, elevUnitShort: elevUnitShort };
+    // Keep locked-zone overshoot timer updated in BOTH 2-card and panoramic modes
+    if (lockedZoneIdx >= 0 && lockedZoneIdx < hrTracker.bounds.length && hr.hasHr && hr.smoothZoneBpm >= hrTracker.bounds[lockedZoneIdx]) {
+      if (!overLockedSince) overLockedSince = now;
+    } else {
+      overLockedSince = 0;
+    }
+    var topData = {
+      s: s,
+      hr: hr,
+      hrTracker: hrTracker,
+      elevDisp: elevDisp,
+      watts: watts,
+      avgWatts: avgWatts,
+      splitKph: splitKph,
+      zoneStintIdx: zoneStintIdx,
+      zoneStintSec: zoneStintSec
+    };
+    lastRenderArgs = { now: now, s: s, hr: hr, profile: p, elevDisp: elevDisp, elevUnitShort: elevUnitShort, topData: topData };
+
+    // Top floating telemetry pill (5 customizable tap-to-cycle slots)
+    syncTopSlotsDom(topData, p);
 
     // Sample curves every 2 s
     if (now - lastSampleAt >= SAMPLE_MS || lastSampleAt === 0) {
@@ -1740,17 +2614,26 @@
         hrSamples.push({ ts: now, bpm: s.pulseBpm });
         if (hrSamples.length > MAX_SAMPLES) hrSamples.shift();
       }
-      if (leftPage === 1) updateHrChartSvg(now);
-      if (rightPage === 0 || rightPage === 1) updateMotionCharts(now);
-    } else if (limitsChanged && (rightPage === 0 || rightPage === 1)) {
-      updateMotionCharts(now);
+      if (uniMode) {
+        updateUniChart(now);
+      } else {
+        if (leftPage === 1) updateHrChartSvg(now);
+        if (rightPage === 0 || rightPage === 1) updateMotionCharts(now);
+      }
+    } else if (limitsChanged) {
+      if (uniMode) updateUniChart(now);
+      else if (rightPage === 0 || rightPage === 1) updateMotionCharts(now);
     }
 
-    // Right card live readouts & Stats (visible page only)
-    syncRightReadoutsDom(s, p, elevDisp, elevUnitShort);
+    if (uniMode) {
+      syncUniReadoutsDom(now, s, hr, p, watts);
+    } else {
+      // Right card live readouts & Stats (visible page only)
+      syncRightReadoutsDom(s, p, elevDisp, elevUnitShort);
 
-    // Sync HR cards & time-in-zone bars (visible pages only)
-    syncHrAndStatsDom(now, s, hr, p);
+      // Sync HR cards & time-in-zone bars (visible pages only)
+      syncHrAndStatsDom(now, s, hr, p);
+    }
 
     // Bottom left: physical console speed keypad pill (Console MPH)
     setText(els.bKeyMph, (s.selectedSpeedKph / STRIDE_UNITS.KM_PER_MI).toFixed(1));
@@ -1759,6 +2642,12 @@
   }
 
   function unmount() {
+    global.removeEventListener('blur', clearRulerTimers);
+    if (global.document) global.document.removeEventListener('visibilitychange', clearRulerTimers);
+    clearRulerTimers();
+    lastRulerImp = null;
+    lastIncQuant = -1;
+    lastSpdQuant = -1;
     if (longPressGroup) {
       longPressGroup.clearAll();
       longPressGroup = null;
@@ -1778,6 +2667,14 @@
     motionSamples = [];
     elevGainM = 0;
     lastElevDistM = null;
+    topSlots = null;
+    topSlotIdx = [0, 0, 0, 0, 0];
+    topSlotLastId = ['', '', '', '', ''];
+    wattSum = 0;
+    wattCount = 0;
+    splitUnitIdx = 0;
+    splitStartDistM = 0;
+    splitStartSec = 0;
     zoneStintIdx = -1;
     zoneStintSec = 0;
     lastStintTickAt = 0;
@@ -1787,11 +2684,14 @@
     longPressConsumed = false;
     lastSampleAt = 0;
     sessionStartAt = 0;
-    lastIncQuant = -1;
-    lastSpdQuant = -1;
     lastHcAreaSig = '';
+    lastUniAreaSig = '';
     lastLimitsSig = '';
     lastRenderArgs = null;
+    uniMode = 0;
+    uniSeries = { spd: true, inc: true, pwr: false };
+    uniRange = '10m';
+    uniScale = 'max';
   }
 
   STRIDE_HUDS.register({
@@ -1808,10 +2708,16 @@
           '<div class="hs-card"><div class="hs-curve"></div></div>' +
           '<div class="hs-ruler r"></div>' +
         '</div>' +
-        '<div class="hs-bot"><div class="hs-bot-left"><div class="hs-bot-p"></div><div class="hs-bot-p"></div></div><div class="hs-stop"></div></div>' +
+        '<div class="hs-bot"><div class="hs-bot-left"><div class="hs-bot-p"></div></div><div class="hs-stop"></div></div>' +
       '</div>',
     mount: mount,
     render: render,
     unmount: unmount
   });
+
+  global.STRIDE_STUDIO_PURE = {
+    buildRulerScaleData: buildRulerScaleData,
+    formatScaleNum: formatScaleNum,
+    buildMotionSegments: buildMotionSegments
+  };
 })(window);

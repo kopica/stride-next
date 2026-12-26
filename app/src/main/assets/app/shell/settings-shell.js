@@ -11,6 +11,8 @@
     var cfg = opts || {};
     var host = null;
     var titleEl = null;
+    var extraEl = null;
+    var extraHandler = null;
     var closeEl = null;
     var navElCache = null;
     var mainElCache = null;
@@ -39,7 +41,10 @@
       host.innerHTML =
         '<div class="sx-top">' +
           '<div class="sx-title" id="' + prefix + 'Title"></div>' +
-          '<button type="button" class="sx-btn pri" id="' + prefix + 'Close"></button>' +
+          '<div class="sx-top-actions">' +
+            '<button type="button" class="sx-btn sx-extra-btn" id="' + prefix + 'Extra" style="display:none"></button>' +
+            '<button type="button" class="sx-btn pri" id="' + prefix + 'Close"></button>' +
+          '</div>' +
         '</div>' +
         '<div class="sx-body">' +
           '<div class="sx-nav" id="' + prefix + 'Nav"></div>' +
@@ -47,9 +52,13 @@
         '</div>';
       document.body.appendChild(host);
       titleEl = document.getElementById(prefix + 'Title');
+      extraEl = document.getElementById(prefix + 'Extra');
       closeEl = document.getElementById(prefix + 'Close');
       navElCache = document.getElementById(prefix + 'Nav');
       mainElCache = document.getElementById(prefix + 'Main');
+      STRIDE_TOUCH.tap(extraEl, function () {
+        if (typeof extraHandler === 'function') extraHandler();
+      });
       STRIDE_TOUCH.tap(closeEl, function () { close(false); });
       return host;
     }
@@ -76,6 +85,20 @@
       ensureDom();
       if (titleEl) titleEl.textContent = titleText || '';
       if (closeEl) closeEl.textContent = closeText || '';
+    }
+
+    function setExtraAction(label, onTap, isActive) {
+      ensureDom();
+      if (!extraEl) return;
+      extraHandler = onTap || null;
+      if (!label) {
+        extraEl.style.display = 'none';
+        return;
+      }
+      extraEl.style.display = 'inline-flex';
+      extraEl.textContent = label;
+      if (isActive) extraEl.classList.add('on');
+      else extraEl.classList.remove('on');
     }
 
     function renderNav(tabs, activeTab, onSelect, extraBuilder) {
@@ -119,6 +142,7 @@
       navEl: navEl,
       isOpen: isOpen,
       setHeader: setHeader,
+      setExtraAction: setExtraAction,
       renderNav: renderNav,
       setPoll: setPoll,
       stopPoll: stopPoll,

@@ -21,12 +21,14 @@ STRIDE Next replaces the stock iFit experience with a fast, distraction-free wor
 ![STRIDE Next — Profile Hub & Weekly Workouts](docs/screenshots/profile-hub.png)
 *Personal Profile Hub — Per-user greeting, one-tap Start Workout, weekly activity rings and recent sessions summary, and live Bluetooth HR strap status.*
 
+> **New in Studio — Stacked Panoramic View & Customizable Top Bar** (`⤢ / ⤡` toggle): Full-width vertically stacked HR Zone curve (top) paired with Speed, Incline, and optional Power curves (bottom) on a shared time axis, boxless header readouts, cardio zone glow, sleek graduated elevator side rulers (short tap `±0.2 mph` / `±0.5 km/h` / `±0.5%`, long press direct jump), and a 5-slot tap-to-cycle top telemetry pill (27 metrics). *(Screenshot coming next while the console screen is awake.)*
+
 ---
 
 ## Key Features
 
 - **3 Built-in Workout HUDs (extensible plugin registry)**:
-  - **Studio** — Dark modern dual-card display with swipeable Cardio pages (Zone pills ↔ HR Zone Curve), Speed/Incline pages (Combined overlay ↔ Stacked graphs ↔ Stats & Power), vertical touch rulers, 5-metric telemetry pill (Distance, Time, Pace, Calories, Elevation Gain), and Console MPH indicator.
+  - **Studio** — Dark modern telemetry HUD with two layouts: swipeable dual cards (Cardio Zone pills ↔ HR Zone Curve; Speed/Incline combined ↔ stacked ↔ Stats & Power) and a **stacked Panoramic view** (`⤢ / ⤡`) combining HR Zone curve + Speed/Incline + optional Power on a shared time axis with cardio zone glow. Includes a **customizable 5-slot tap-to-cycle top telemetry pill** (27 metrics across 5 sections, 1–3 per slot, configured visually before the workout), **graduated elevator side rulers** matching live hardware limits (short tap `±0.2 mph` / `±0.5 km/h` / `±0.5%`, long press direct jump), and Console MPH indicator.
   - **Track** — Minimalist 400 m oval track with live Speed & Incline sparklines, interactive HR zones bar, and HR curve view.
   - **Pacer** — High-contrast, large-numeral layout with quick-speed presets for effortless mid-stride readability.
 - **Configurable Heart Rate Zones**:
@@ -34,8 +36,9 @@ STRIDE Next replaces the stock iFit experience with a fast, distraction-free wor
   - Calculation methods: `% Max HR`, **Karvonen (`% HRR`)**, **`% LTHR`**, or custom manual bounds.
   - Built-in presets (Google Health, Samsung / Polar, Garmin / Performance, Polarized 80/20).
   - Works with Bluetooth LE chest straps/watches and handlebar grips, with median-5 glitch rejection, dual-EMA stabilization, and long-press target zone locking.
-- **Multi-Profile & Family-Friendly**:
-  - Independent user profiles + optional Guest mode, with per-profile **language (`EN` / `FR`)**, **units (`km/h` or `mph`, `speed` / `pace` / `both`)**, **warmup/cooldown defaults**, **UI scale (`85%–125%`)**, **saved HUD preferences**, and **session history**.
+- **Multi-Profile, Interactive Guide & Family-Friendly**:
+  - Independent user profiles + optional Guest mode, with per-profile **language (`EN` / `FR`)**, **units (`km/h` or `mph`, `speed` / `pace` / `both`)**, **warmup/cooldown defaults**, **UI scale (`85%–125%`)**, **saved HUD preferences** (up to 32 keys per HUD), and **session history**.
+  - **Built-in `? Guide` interactive tutorial**: 6-step guided tour inside **My Settings** (`Workout Display` → `Studio Top Bar` → `Profile & Language` → `Units` → `Heart Rate & Zones` → `Warm-up & Cool-down`) with a first-visit welcome banner and highlighted clickable zones.
 - **Safety-First FitPro Motor Engine**:
   - **`SafetyFrameFirewall`**: Intercepts every outbound FitPro wire frame and blocks illegal writes (e.g., moving modes or non-zero speed while safety key `DMK` is pulled, or combined `{KPH: 0, WORKOUT_MODE: PAUSE}` frames rejected by FitPro boards).
   - **Immediate Screen STOP (0 ms)**: Sends `WORKOUT_MODE = PAUSE` immediately without software wind-down lag, letting the board's hardware braking ramp stop the belt.
@@ -68,7 +71,8 @@ Validated on a **ProForm MP10-ARGON** (FitPro controller `sw 83`, USB HID `VID 0
 - **`:engine:test`** — 45+ pure-JVM tests including `FakeFitProBoard` (with 64-byte `0xFF`-padded HID replies), `VirtualClock`, 10,000-step `SafetyInvariantFuzzerTest`, 4-thread concurrency tests, `TraceReplayTest`, and regression tests for real hardware quirks.
 - **`:core-android:testDebugUnitTest`** — `TreadmillBox` contract & lifecycle tests.
 - **`:app:testDebugUnitTest`** — Profile, bridge, and session unit tests.
-- **`tools/ui-check.js --strict`** — Static checks for ES5 JS, Chromium 51 CSS compatibility, FR/EN i18n parity, and unused keys/classes.
+- **`tools/ui-check.js --strict`** — Static checks for ES5 JS, Chromium 51 CSS compatibility (including `backdrop-filter`, `inset`, `sticky`, `overscroll-behavior`, `clamp()`/`min()`/`max()`), FR/EN i18n parity, `*Key` property references, and unused keys/classes.
+- **`tools/js-unit-test.js`** — Zero-dependency Node.js unit tests for `STRIDE_UNITS`, `STRIDE_HR_ZONES`, `STRIDE_HUD_COMMON`, `STRIDE_STUDIO_METRICS`, `STRIDE_STUDIO_PURE` (ruler alignment, rounding, motion gap splitting), and `bridge-sim.js`.
 
 ---
 
@@ -105,8 +109,8 @@ STRIDE Next separates UI iteration from motor-control safety across two clean zo
 Requires JDK 17, Node.js, and an Android SDK (`ANDROID_HOME` or `local.properties`).
 
 ```bash
-# Run strict UI checks, all unit tests, and assemble debug APK
-node tools/ui-check.js --strict && ./gradlew :engine:test :core-android:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug
+# Run strict UI checks, JS unit tests, all Kotlin unit tests, and assemble debug APK
+node tools/ui-check.js --strict && node tools/js-unit-test.js && ./gradlew :engine:test :core-android:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug
 ```
 
 ### Physical Lab Runner & Offline Trace Analyzer

@@ -178,6 +178,8 @@ class MainActivity : Activity() {
             savedInstanceState?.getString(KEY_ACTIVE_PROFILE_ID)?.takeIf { it.isNotBlank() }?.let { id ->
                 coordinator.selectProfile(id, force = true)
             }
+        } else {
+            coordinator.refreshActiveProfile()
         }
 
         applyBrightness()

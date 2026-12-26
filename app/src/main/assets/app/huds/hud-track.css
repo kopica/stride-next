@@ -703,7 +703,6 @@
   flex: 1;
   min-width: 0;
   position: relative;
-  height: 100%;
 }
 .hc-plot-main svg {
   position: absolute;
@@ -823,7 +822,6 @@
   width: 42px;
   flex: none;
   position: relative;
-  height: 100%;
   border-left: 1px solid rgba(255, 255, 255, .14);
   background: rgba(6, 9, 15, .62);
 }

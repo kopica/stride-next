@@ -133,13 +133,6 @@ class SessionCoordinator(
         )
     }
 
-    /** Must be called after removing a profile so deleted users cannot stay active. */
-    fun onProfileRemoved(removedId: String) = synchronized(lock) {
-        if (activeProfileId == removedId) {
-            clearActiveProfile(resetGuest = false, force = true)
-        }
-    }
-
     /** Atomically updates shared console settings while keeping an active Guest workout protected. */
     fun saveGlobalPatch(patch: Map<String, Any?>): GlobalConfig = synchronized(lock) {
         val guestWorkoutActive = activeProfileId == AppConfigDefaults.GUEST_ID && box.currentState().hasActiveSession
@@ -326,8 +319,6 @@ class SessionCoordinator(
      * [TreadmillBox] ONLY when the currently active profile actually expects BLE HR.
      * Prevents ghost readings after disconnect or while on Home / `grips`-only profiles.
      */
-    fun onExternalBpm(bpm: Int) = onExternalBpm(hr.activeAddress(), bpm)
-
     fun onExternalBpm(sourceAddress: String, bpm: Int) = synchronized(lock) {
         if (bpm <= 0) {
             box.reportExternalHeartRate(0)

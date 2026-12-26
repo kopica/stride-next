@@ -100,6 +100,11 @@ class TreadmillEngine(
 
     private var writeEpoch = 0L
 
+    private val pollStartLock = Any()
+    private val publishLock = Any()
+    private var stateSeq = 0L
+    private var lastPublishedSeq = 0L
+
     @Volatile private var active = false
     @Volatile private var polling = false
     @Volatile private var deviceId: Byte = FitPro.Dev.TREADMILL
@@ -141,6 +146,7 @@ class TreadmillEngine(
     private var levelNags = 0
     private var fanStopping = false
     private var fanOffNags = 0
+    private var fanOffConfirmed = false
     private var fanReadable: Boolean? = null
     private var activeSince = 0L
     private var accumulatedMs = 0L
@@ -210,10 +216,14 @@ class TreadmillEngine(
         writeEpoch++
     }
 
-    private fun publishState(snap: EngineState) {
-        lastState = snap
-        flightRecorder.recordStateIfChanged(clock.elapsedMs(), clock.wallMs(), snap)
-        onState(snap)
+    private fun publishState(snap: EngineState, seq: Long) {
+        synchronized(publishLock) {
+            if (seq < lastPublishedSeq) return
+            lastPublishedSeq = seq
+            lastState = snap
+            flightRecorder.recordStateIfChanged(clock.elapsedMs(), clock.wallMs(), snap)
+            onState(snap)
+        }
     }
 
     private inline fun runCommand(
@@ -224,11 +234,11 @@ class TreadmillEngine(
         block: () -> Unit,
     ) {
         flightRecorder.recordCommand(clock.elapsedMs(), clock.wallMs(), cmdName, cmdDetail)
-        val snap = synchronized(stateLock) {
+        val emitted = synchronized(stateLock) {
             block()
-            if (emitAfter) snapshotLocked(boardOk = lastState.boardOk) else null
+            if (emitAfter) (++stateSeq) to snapshotLocked(boardOk = lastState.boardOk) else null
         }
-        if (snap != null) publishState(snap)
+        if (emitted != null) publishState(emitted.second, emitted.first)
         if (wake) clock.wakePoll()
     }
 
@@ -305,10 +315,12 @@ class TreadmillEngine(
         synchronized(stateLock) { snapshotLocked(boardOk = lastState.boardOk) }
 
     override fun startPolling() {
-        if (polling) return
-        active = true
-        polling = true
-        thread(name = "fitpro-poll") { pollLoop() }
+        synchronized(pollStartLock) {
+            if (polling) return
+            active = true
+            polling = true
+            thread(name = "fitpro-poll") { pollLoop() }
+        }
     }
 
     override fun stop() {
@@ -492,11 +504,13 @@ class TreadmillEngine(
 
     override fun cycleFan() = runCommand("cycleFan") {
         fanState = (fanState + 1) % 5
+        fanOffConfirmed = (fanState == 0)
         queueWrite(mapOf(FitPro.Field.FAN_STATE to fanState.toDouble()))
     }
 
     override fun setFan(level: Int) = runCommand("setFan", "level=$level") {
         fanState = level.coerceIn(0, 4)
+        fanOffConfirmed = (fanState == 0)
         queueWrite(mapOf(FitPro.Field.FAN_STATE to fanState.toDouble()))
     }
 
@@ -627,6 +641,7 @@ class TreadmillEngine(
         levelNags = 0
         fanStopping = true
         fanOffNags = 0
+        fanOffConfirmed = false
     }
 
     private fun decelStepLocked(): Map<FitPro.Field, Double>? {
@@ -725,7 +740,8 @@ class TreadmillEngine(
     private fun enforceFanOffLocked(): Map<FitPro.Field, Double>? {
         if (!fanStopping) return null
         if (Session.isMoving(session)) { fanStopping = false; return null }
-        if (fanReadable == true && fanState == 0) { fanStopping = false; return null }
+        if (fanReadable == false) { fanStopping = false; return null }
+        if (fanReadable == true && fanOffConfirmed) { fanStopping = false; return null }
         fanOffNags++
         if (fanOffNags > FAN_OFF_NAGS) { fanStopping = false; return null }
         fanState = 0
@@ -852,8 +868,8 @@ class TreadmillEngine(
     }
 
     private fun emitCurrent(boardOk: Boolean) {
-        val snap = synchronized(stateLock) { snapshotLocked(boardOk) }
-        publishState(snap)
+        val emitted = synchronized(stateLock) { (++stateSeq) to snapshotLocked(boardOk) }
+        publishState(emitted.second, emitted.first)
     }
 
     private fun handleNullReply() {
@@ -884,10 +900,14 @@ class TreadmillEngine(
     }
 
     private fun pollLoop() {
-        if (!initBoardSession()) {
-            logger.error("board did not answer on device 4 or 2")
-            polling = false
-            return
+        while (active && polling) {
+            if (initBoardSession()) break
+            logger.error("board did not answer on device 4 or 2 — retrying")
+            emitCurrent(boardOk = false)
+            clock.awaitPoll(2_000L)
+            if (active && polling && !conn.isOpen) {
+                conn.reacquire()
+            }
         }
         while (active && polling) {
             tickOnce()
@@ -895,6 +915,9 @@ class TreadmillEngine(
                 if (countdown != Countdown.NONE) COUNTDOWN_POLL_MS else POLL_MS
             }
             clock.awaitPoll(waitMs)
+        }
+        synchronized(pollStartLock) {
+            polling = false
         }
     }
 
@@ -911,8 +934,8 @@ class TreadmillEngine(
         unlockWithRetries()
         if (!resolveDeviceId()) return false
         readLimits()
-        readSleepConfig()
-        readStartConfig()
+        val clearedLockout = readSleepConfig()
+        readStartConfig(skipIdleClear = clearedLockout)
         discoverKeyObjectProbe()
         lastReplyMs = clock.elapsedMs()
         return true
@@ -949,16 +972,16 @@ class TreadmillEngine(
                 val parsed = parseTelemetry(r)
                 if (parsed.isNotEmpty()) {
                     val pulse = safePulse(parsed[FitPro.Field.PULSE]?.toInt() ?: 0)
-                    val snap = synchronized(stateLock) {
+                    val emitted = synchronized(stateLock) {
                         val bk = parsed[FitPro.Field.KPH]
                         if (countdown == Countdown.RESUME && countdownBoardMoving &&
                             bk != null && lastBoardKph > 0.0 && abs(bk - lastBoardKph) > RAMP_ECHO_TOLERANCE_KPH) {
                             pausedKph = TreadmillLogic.normalizeBoardKph(bk).coerceIn(minKph, maxKph)
                             logger.info("physical speed press during resume countdown -> ${"%.2f".format(Locale.US, pausedKph)} km/h")
                         }
-                        accumulateLocked(parsed, pulse)
+                        (++stateSeq) to accumulateLocked(parsed, pulse)
                     }
-                    publishState(snap)
+                    publishState(emitted.second, emitted.first)
                 } else {
                     emitCurrent(boardOk = true)
                 }
@@ -1172,11 +1195,14 @@ class TreadmillEngine(
         val pulse = safePulse(v[FitPro.Field.PULSE]?.toInt() ?: 0)
 
         /* Phase 3: Apply board frame under stateLock if epoch was not superseded. */
-        val snap = synchronized(stateLock) {
+        val emitted = synchronized(stateLock) {
             boardLocked = false
             writeTries = 0
             val sentModeChange = writes?.containsKey(FitPro.Field.WORKOUT_MODE) == true
             val sentKph = writes?.get(FitPro.Field.KPH)
+            if (writes?.get(FitPro.Field.FAN_STATE) == 0.0) {
+                fanOffConfirmed = true
+            }
 
             val q = queued
             if (writeEpoch == epochAtSend && q != null && writes === q) {
@@ -1232,9 +1258,9 @@ class TreadmillEngine(
                 lastBoardMode = FitPro.Mode.RESULTS
             }
 
-            accumulateLocked(v, pulse)
+            (++stateSeq) to accumulateLocked(v, pulse)
         }
-        publishState(snap)
+        publishState(emitted.second, emitted.first)
         advanceAuxiliaryPolls()
     }
 
@@ -1273,14 +1299,14 @@ class TreadmillEngine(
 
         var rampWrite: Map<FitPro.Field, Double>? = null
         var steppedKph = 0.0
-        val snap = synchronized(stateLock) {
+        val emitted = synchronized(stateLock) {
             boardLocked = false
             if (writeEpoch == epochBeforeRead) {
                 checkPhysicalSpeedOverrideDuringRampLocked(v, expectedKph)
             }
             val postReadSnap = accumulateLocked(v, pulse)
 
-            if (writeEpoch == epochBeforeRead && rampTo > 0.0 &&
+            val nextSnap = if (writeEpoch == epochBeforeRead && rampTo > 0.0 &&
                 Session.isMoving(session) && !dmk && !dmkLatched &&
                 !TreadmillLogic.startPending(logicVars) && pendingWrite == null) {
                 if (expectedKph == null && targetKph < minKph) {
@@ -1300,6 +1326,7 @@ class TreadmillEngine(
             } else {
                 postReadSnap
             }
+            (++stateSeq) to nextSnap
         }
 
         val rw = rampWrite
@@ -1322,7 +1349,7 @@ class TreadmillEngine(
             }
         }
 
-        publishState(snap)
+        publishState(emitted.second, emitted.first)
     }
 
     private fun checkPhysicalSpeedOverrideDuringRampLocked(
@@ -1393,7 +1420,7 @@ class TreadmillEngine(
             }
         }
 
-        val finalSnap = synchronized(stateLock) {
+        val finalEmitted = synchronized(stateLock) {
             val q = queued
             if (writeEpoch != epochAtSend) {
                 writeTries = 0
@@ -1448,11 +1475,12 @@ class TreadmillEngine(
                 }
             }
             val rs = resyncSnap
-            snapshotLocked(boardOk = rs != null).let { s ->
+            val fs = snapshotLocked(boardOk = rs != null).let { s ->
                 if (rs != null) s.copy(pulseBpm = rs.pulseBpm) else s
             }
+            (++stateSeq) to fs
         }
-        publishState(finalSnap)
+        publishState(finalEmitted.second, finalEmitted.first)
     }
 
     private fun advanceAuxiliaryPolls() {
@@ -1588,7 +1616,7 @@ class TreadmillEngine(
 
         val hash = FitPro.securityHash(id.serialNumber, sys.partNumber, sys.model)
         val reply = conn.exchange(FitPro.verifySecurity(dev, hash, mlv))
-        if (reply == null || !FitPro.isValid(reply)) return false
+        if (reply == null || reply.size < 5 || (reply[1].toInt() and 0xFF) < 5 || !FitPro.isValid(reply)) return false
         val status = reply[3].toInt() and 0xFF
         val ok = status == FitPro.Status.DONE
         synchronized(stateLock) { boardLocked = !ok }
@@ -1620,7 +1648,8 @@ class TreadmillEngine(
         }
     }
 
-    private fun readSleepConfig() {
+    private fun readSleepConfig(): Boolean {
+        var cleared = false
         for (f in SLEEP_FIELDS) {
             val one = listOf(f)
             val reply = conn.exchange(FitPro.readWrite(deviceId, one)) ?: continue
@@ -1629,17 +1658,20 @@ class TreadmillEngine(
             logger.info("sleep: ${f.name} = $value")
             if (f == FitPro.Field.IDLE_MODE_LOCKOUT && value != null && value != 0.0) {
                 val clear = conn.exchange(FitPro.readWrite(deviceId, emptyList(), mapOf(f to 0.0)))
-                val st = clear?.let { FitPro.Status.name(it[3].toInt() and 0xFF) } ?: "noAnswer"
+                val valid = clear != null && clear.size >= 5 && FitPro.isValid(clear)
+                val st = if (valid) FitPro.Status.name(clear!![3].toInt() and 0xFF) else "noAnswer"
+                if (valid && (clear!![3].toInt() and 0xFF) == FitPro.Status.DONE) cleared = true
                 logger.info("sleep: clearing IDLE_MODE_LOCKOUT -> $st")
             }
         }
+        return cleared
     }
 
-    private fun readStartConfig() {
+    private fun readStartConfig(skipIdleClear: Boolean = false) {
         val reply = conn.exchange(FitPro.readWrite(deviceId, REQUIRE_START_READ)) ?: return
         if (FitPro.rejectReason(reply, REQUIRE_START_READ) != null) return
         requireStart = (FitPro.parse(reply, REQUIRE_START_READ)[FitPro.Field.REQUIRE_START_REQUESTED] ?: 0.0) != 0.0
-        if (requireStart) clearIdleLockout()
+        if (requireStart && !skipIdleClear) clearIdleLockout()
     }
 
     private fun clearIdleLockout() {
@@ -1712,8 +1744,8 @@ class TreadmillEngine(
         logger.info("probe: KeyObject(7) changed [$diff]: ${FitPro.hex(curr)}")
 
         if (inCountdown && prev != null && keyObjectStopDetector.isStopPressEdge(prev, curr)) {
-            val snap = synchronized(stateLock) {
-                when {
+            val emitted = synchronized(stateLock) {
+                val next = when {
                     countdown != Countdown.NONE -> {
                         TreadmillLogic.enterPaused(
                             logicVars,
@@ -1738,9 +1770,10 @@ class TreadmillEngine(
                     }
                     else -> null
                 }
+                if (next != null) (++stateSeq) to next else null
             }
-            if (snap != null) {
-                publishState(snap)
+            if (emitted != null) {
+                publishState(emitted.second, emitted.first)
                 return true
             }
         }
@@ -1778,8 +1811,9 @@ class TreadmillEngine(
         val v = FitPro.parse(reply, FAN_READ)[FitPro.Field.FAN_STATE] ?: return
         synchronized(stateLock) {
             if (fanReadable == null) fanReadable = true
-            if (clock.elapsedMs() - lastWriteMs <= FOLLOW_SETTLE_MS) return
             val level = v.toInt().coerceIn(0, 4)
+            if (clock.elapsedMs() - lastWriteMs <= FOLLOW_SETTLE_MS) return
+            fanOffConfirmed = (level == 0)
             if (level != fanState) fanState = level
         }
     }

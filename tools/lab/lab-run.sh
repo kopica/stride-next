@@ -39,7 +39,7 @@ while [ $# -gt 0 ]; do
     --since) MODE="auto"; SINCE_REF="${2:-}"; shift 2 ;;
     --device) DEV="${2:-}"; shift 2 ;;
     --build-only) BUILD_ONLY=1; shift ;;
-    --pull-only) PULL_ONLY="${2:-latest}"; shift; [ "${1:-}" != "" ] && [[ "${1:-}" != --* ]] && shift || true ;;
+    --pull-only) if [ -n "${2:-}" ] && [[ "${2:-}" != --* ]]; then PULL_ONLY="$2"; shift 2; else PULL_ONLY="latest"; shift; fi ;;
     --export-failed) EXPORT_FAILED=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage; exit 1 ;;
