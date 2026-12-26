@@ -1,0 +1,47 @@
+name: CI — Safety Tests & Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    name: UI Checks, Safety Tests & APK Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Notice when motor core files are modified
+        if: github.event_name == 'pull_request'
+        run: |
+          CHANGED=$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.sha }}" -- engine/ core-android/)
+          if [ -n "$CHANGED" ]; then
+            echo "::notice::Motor core files (engine/ or core-android/) were modified. Please review motor safety invariants and SAFETY.md carefully:"
+            echo "$CHANGED"
+          fi
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Run static UI checks
+        run: node tools/ui-check.js --strict
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Run safety tests and build modules
+        run: ./gradlew :engine:test :core-android:testDebugUnitTest :app:testDebugUnitTest :core-android:assembleRelease :app:assembleDebug

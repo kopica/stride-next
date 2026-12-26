@@ -18,9 +18,10 @@ See LICENSE for the full text.
 Modifications in STRIDE Next
 ================================================================================
 
-STRIDE Next is a hardened architectural derivative of STRIDE that isolates and
-seals the FitPro motor control engine behind a cryptographic build lock
-(core.lock) so user-interface changes cannot introduce motor regressions:
+STRIDE Next is a hardened architectural derivative of STRIDE that isolates the
+FitPro motor control engine into dedicated modules (`:engine` + `:core-android`)
+covered by automated safety tests so user-interface changes cannot introduce
+motor regressions:
 
 - Extracted a pure-JVM `:engine` module (`dev.stride.next.engine`) with
   `SafetyFrameFirewall`, `FlightRecorder`, `KeyObject(7)` physical STOP

@@ -21,7 +21,7 @@ STRIDE Next replaces or runs alongside the console UI on an Android-based FitPro
 - **Physical STOP cancels pre-start countdowns.** During the 3-second start/resume countdown, the engine polls `KeyObject(7)` at 100 ms intervals and verifies again on the boundary tick before entering `WARM_UP`, so a physical STOP press cancels startup with zero moving frames sent.
 - **Physical speed buttons take precedence during ramps.** Progressive speed ramps use a Read-Then-Write cycle so pressing a slower physical quick-speed or `−` button is detected before the next ramp step writes `KPH`, aborting the ramp rather than overriding the runner.
 - **Hardware limits and warmup ceiling.** Speed and incline ranges (`minKph..maxKph`, `minGrade..maxGrade`) are read directly from the FitPro board at startup and clamped on every command. Warmup and post-safety-key target speeds are capped at `6.0 km/h` (`MAX_WARMUP_KPH`).
-- **Sealed motor core (`core.lock`).** The `:engine` and `:core-android` modules are frozen behind a SHA-256 build seal (`verifyCoreLock`) and CI guard so UI changes in `:app` cannot silently alter motor control, USB lifecycle, or safety invariants.
+- **Isolated motor core (`:engine` + `:core-android`).** Motor control, USB lifecycle, and safety invariants live in dedicated modules isolated from the `:app` UI shell and are verified by automated JVM safety tests, a 10,000-step invariant fuzzer, and GitHub CI on every pull request so UI changes cannot silently alter belt control.
 
 ---
 

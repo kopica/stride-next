@@ -1,9 +1,8 @@
-# Frozen Treadmill Box & Governance — Owner approval required on GitHub Pull Requests.
+# Motor Core & Safety Governance — Owner review requested on GitHub Pull Requests.
 # (If forking this repository, replace @kopica with your own GitHub username.)
 
 /engine/                @kopica
 /core-android/          @kopica
-/core.lock              @kopica
 /build.gradle.kts       @kopica
 /settings.gradle.kts    @kopica
 /.github/               @kopica

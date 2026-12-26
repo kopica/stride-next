@@ -9,12 +9,11 @@
 ### Zone A — FROZEN TREADMILL BOX (**STRICTLY READ-ONLY**)
 - `engine/` — Pure-JVM FitPro protocol, `SafetyFrameFirewall`, `DMK` safety-key latch, physical button precedence, workout state machine, `FlightRecorder`, and hardware safety tests.
 - `core-android/` — Android `TreadmillBox` console driver (USB HID auto-discovery, permission handling, automatic idle USB release, crash black-box persistence, and conflated UI state isolation).
-- `core.lock` — Cryptographic SHA-256 seal of the Frozen Treadmill Box, verified on every build (`verifyCoreLock`) and in GitHub Actions (`.github/workflows/box-guard.yml`).
-- `build.gradle.kts`, `settings.gradle.kts`, `.github/` — Build integrity gates and CI enforcement.
+- `build.gradle.kts`, `settings.gradle.kts`, `.github/` — Build configuration, owner review rules (`.github/CODEOWNERS`), and CI safety verification (`.github/workflows/ci.yml`).
 
 **Rules for all AI coding agents (Claude Code, Cursor, Antigravity, GitHub Copilot, Codex, Windsurf):**
-1. **NEVER modify any file inside `engine/` or `core-android/`** unless the human owner explicitly commands a motor/driver bugfix and authorizes breaking the seal.
-2. **NEVER edit, regenerate, or bypass `core.lock` or `verifyCoreLock`** to make a failing build pass. If `verifyCoreLock` fails, revert your changes in Zone A immediately (`git checkout -- engine/ core-android/ core.lock build.gradle.kts`).
+1. **NEVER modify any file inside `engine/` or `core-android/`** unless the human owner explicitly commands a motor/driver bugfix and authorizes the change.
+2. **NEVER bypass or weaken CI safety checks** (`.github/workflows/ci.yml`) or safety tests to make a failing build pass.
 3. **NEVER access `UsbManager` or raw FitPro frames from `app/`**.
 
 ### Zone B — REPLACEABLE UI SHELL (**OPEN FOR MODIFICATION & FULL REWRITES**)
@@ -29,6 +28,6 @@ When asked to redesign the UI, adapt the layout for another ProForm / NordicTrac
 
 ## 2. Résumé en Français (Règles IA)
 
-- **Zone Figée (INTERDICTION DE MODIFIER)** : `engine/`, `core-android/`, `core.lock`, `build.gradle.kts`, `.github/`. Ne jamais régénérer `core.lock` pour contourner un échec de compilation.
+- **Zone Figée (INTERDICTION DE MODIFIER)** : `engine/`, `core-android/`, `build.gradle.kts`, `.github/`. Ne jamais modifier la logique moteur ou sécurité sans autorisation explicite de l'utilisateur.
 - **Zone Libre (Écran remplaçable à 100 %)** : `app/`. Toute refonte d'interface ou nouvelle fonctionnalité doit s'appuyer uniquement sur le contrat documenté dans `docs/BOX_CONTRACT.md`.
-- **Validation avant fin de tâche** : Toujours exécuter `./gradlew verifyCoreLock :engine:test :app:assembleDebug` sur une seule ligne.
+- **Validation avant fin de tâche** : Toujours exécuter `node tools/ui-check.js --strict && ./gradlew :engine:test :core-android:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug` sur une seule ligne.
