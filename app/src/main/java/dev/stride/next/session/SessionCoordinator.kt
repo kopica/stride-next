@@ -232,56 +232,27 @@ class SessionCoordinator(
         if (sessionSeq > 0L && recordedClientSeq == sessionSeq) {
             return RecordSessionResult(false, "already_recorded", activeProfile())
         }
-        val rawSnap = hrSnapshotJson.orEmpty()
-        val snap = if (rawSnap.isNotBlank()) JsonCodec.parseObject(rawSnap) else null
-        val hrMethod = (snap?.str("method", "") ?: "").trim().take(32)
-        val hrBounds = (snap?.get("boundsBpm") as? List<*>)
-            ?.mapNotNull { (it as? Number)?.toInt()?.takeIf { b -> b in 40..230 } }
-            ?.take(4) ?: emptyList()
-        val hrSecs = (snap?.get("zoneSecs") as? List<*>)
-            ?.mapNotNull { (it as? Number)?.toInt()?.coerceAtLeast(0) }
-            ?.take(5) ?: emptyList()
-        val cleanDist = if (distanceM.isFinite()) distanceM.coerceAtLeast(0.0) else 0.0
-        val cleanMode = mode.orEmpty().trim().take(24).ifBlank { "free" }
+        val incoming = WorkoutSession.fromHrSnapshot(
+            timestampMs = System.currentTimeMillis(),
+            durationSec = durationSec,
+            distanceM = distanceM,
+            mode = mode,
+            hrSnapshotJson = hrSnapshotJson,
+        )
 
         val updated = if (sessionSeq > 0L && autoRecordedSeq == sessionSeq && autoRecordedProfileId == activeId) {
             repo.updateProfile(activeId) { p ->
                 val head = p.history.firstOrNull()
                 if (head != null) {
-                    val enriched = head.copy(
-                        durationSec = durationSec,
-                        distanceM = cleanDist,
-                        mode = cleanMode,
-                        hrMethod = hrMethod,
-                        hrBoundsBpm = hrBounds,
-                        hrZoneSecs = hrSecs,
-                    )
+                    val enriched = incoming.copy(timestampMs = head.timestampMs)
                     p.copy(history = listOf(enriched) + p.history.drop(1))
                 } else {
-                    val fresh = WorkoutSession(
-                        timestampMs = System.currentTimeMillis(),
-                        durationSec = durationSec,
-                        distanceM = cleanDist,
-                        mode = cleanMode,
-                        hrMethod = hrMethod,
-                        hrBoundsBpm = hrBounds,
-                        hrZoneSecs = hrSecs,
-                    )
-                    p.copy(history = listOf(fresh) + p.history)
+                    p.copy(history = listOf(incoming) + p.history)
                 }
             }
         } else {
-            val session = WorkoutSession(
-                timestampMs = System.currentTimeMillis(),
-                durationSec = durationSec,
-                distanceM = cleanDist,
-                mode = cleanMode,
-                hrMethod = hrMethod,
-                hrBoundsBpm = hrBounds,
-                hrZoneSecs = hrSecs,
-            )
             repo.updateProfile(activeId) { p ->
-                p.copy(history = listOf(session) + p.history)
+                p.copy(history = listOf(incoming) + p.history)
             }
         }
         if (updated != null && sessionSeq > 0L) {

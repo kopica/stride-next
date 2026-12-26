@@ -592,5 +592,9 @@
     renderSettings: renderSettings
   };
 
-  global.addEventListener('load', function () { setTimeout(autostart, 1500); });
+  if (document.readyState === 'complete') {
+    setTimeout(autostart, 1500);
+  } else {
+    global.addEventListener('load', function () { setTimeout(autostart, 1500); });
+  }
 })(window);

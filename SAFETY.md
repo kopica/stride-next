@@ -53,4 +53,4 @@ The hardware safety key and main power switch always supersede the Android conso
 
 ## Reporting a safety issue
 
-Anything that moves the belt or incline deck in a way the person on the treadmill did not expect is a **safety issue**, not an ordinary bug. Please report it privately via GitHub Security Advisories (once public) or open an issue with a black-box trace (`adb shell am broadcast -a dev.stride.next.DUMP_FLIGHTBOX`, pulled from `/sdcard/Android/data/dev.stride.next/files/flightbox/`).
+Anything that moves the belt or incline deck in a way the person on the treadmill did not expect is a **safety issue**, not an ordinary bug. Please report it privately via GitHub Security Advisories (once public) or open an issue with a black-box trace (`adb shell am broadcast -a dev.stride.next.DUMP_FLIGHTBOX`, stored in internal `filesDir/flightbox/` and pulled on debug builds via `adb exec-out run-as dev.stride.next tar -cf - files/flightbox | tar -xf -`).

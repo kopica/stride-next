@@ -220,17 +220,11 @@
   }
 
   function resolveHcWindow(samples, nowTs) {
-    if (hcRange === '30m') {
-      return { winMin: 30, winMs: 30 * 60000, title: t('last_30_min') };
-    }
-    if (hcRange === 'all') {
-      var originTs = sessionStartAt || nowTs;
-      if (samples && samples.length && samples[0].ts < originTs) originTs = samples[0].ts;
-      var elapsedMin = Math.max(0, (nowTs - originTs) / 60000);
-      var winMin = Math.max(5, Math.ceil(Math.max(0.1, elapsedMin) / 5) * 5);
-      return { winMin: winMin, winMs: winMin * 60000, title: t('hc_full_session') };
-    }
-    return { winMin: 10, winMs: 10 * 60000, title: t('last_10_min') };
+    var w = STRIDE_HUD_COMMON.resolveTimeWindow(hcRange, samples, sessionStartAt, nowTs);
+    var title = hcRange === '30m'
+      ? t('last_30_min')
+      : (hcRange === 'all' ? t('hc_full_session') : t('last_10_min'));
+    return { winMin: w.winMin, winMs: w.winMs, title: title };
   }
 
   function syncHcHeaderAndAxis(winInfo) {
@@ -266,49 +260,10 @@
     var W = HC_SVG_W;
     var H = HC_SVG_H;
     var winMs = winInfo.winMs;
-    var cutoffTs = nowTs - winMs;
-    var gapThresholdMs = Math.max(HR_GAP_MS, winMs * 0.04);
+    var segData = STRIDE_HUD_COMMON.buildHrSegments(samples, nowTs, winMs, HR_GAP_MS);
+    var rawSegments = segData.segments;
 
-    var rawSegments = [];
-    var curSeg = [];
-    var prevTs = 0;
-    var lastBefore = null;
-    var firstAnchorChecked = false;
-    var sumBpm = 0;
-    var cntBpm = 0;
-    var maxBpm = 0;
-
-    for (var i = 0; i < samples.length; i++) {
-      var smp = samples[i];
-      if (smp.ts < cutoffTs) {
-        lastBefore = smp;
-        continue;
-      }
-      if (smp.ts > nowTs) continue;
-
-      if (!firstAnchorChecked) {
-        firstAnchorChecked = true;
-        if (lastBefore && (smp.ts - lastBefore.ts) <= gapThresholdMs) {
-          var ratio = (cutoffTs - lastBefore.ts) / Math.max(1, smp.ts - lastBefore.ts);
-          var edgeBpm = lastBefore.bpm + (smp.bpm - lastBefore.bpm) * ratio;
-          curSeg.push({ ts: cutoffTs, bpm: edgeBpm });
-          prevTs = cutoffTs;
-        }
-      }
-
-      if (prevTs > 0 && (smp.ts - prevTs) > gapThresholdMs && curSeg.length) {
-        rawSegments.push(curSeg);
-        curSeg = [];
-      }
-      curSeg.push({ ts: smp.ts, bpm: smp.bpm });
-      prevTs = smp.ts;
-      sumBpm += smp.bpm;
-      cntBpm++;
-      if (smp.bpm > maxBpm) maxBpm = smp.bpm;
-    }
-    if (curSeg.length) rawSegments.push(curSeg);
-
-    if (!cntBpm || !rawSegments.length) {
+    if (!segData.count || !rawSegments.length) {
       els.hcLine.setAttribute('d', '');
       els.hcGlow.setAttribute('d', '');
       if (els.hcStats) els.hcStats.textContent = '';
@@ -336,9 +291,9 @@
     els.hcLine.setAttribute('d', d);
 
     if (els.hcStats) {
-      var avgBpm = Math.round(sumBpm / cntBpm);
+      var avgBpm = Math.round(segData.sum / segData.count);
       els.hcStats.textContent =
-        t('hc_avg_short') + ' ' + avgBpm + ' \u00b7 ' + t('hc_max_short') + ' ' + Math.round(maxBpm);
+        t('hc_avg_short') + ' ' + avgBpm + ' \u00b7 ' + t('hc_max_short') + ' ' + Math.round(segData.max);
     }
   }
 

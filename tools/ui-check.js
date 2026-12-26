@@ -19,6 +19,7 @@ var vm = require('vm');
 
 var STRICT = process.argv.indexOf('--strict') >= 0;
 var ASSETS_DIR = path.resolve(__dirname, '..', 'app', 'src', 'main', 'assets', 'app');
+var DEBUG_LAB_JS = path.resolve(__dirname, '..', 'app', 'src', 'debug', 'assets', 'app', 'lab', 'stride-lab.js');
 
 var ORPHAN_REFS = [
   'hcAxisTap',
@@ -97,6 +98,23 @@ for (var ji = 0; ji < jsFiles.length; ji++) {
   var es6Match = cleanJs.match(ES6_RE);
   if (es6Match) {
     errors.push('[a] ES6+ token "' + es6Match[0].trim() + '" in ' + jRel);
+  }
+}
+
+var checkedJsCount = jsFiles.length;
+if (fs.existsSync(DEBUG_LAB_JS)) {
+  checkedJsCount++;
+  var labRel = path.relative(path.resolve(__dirname, '..'), DEBUG_LAB_JS).replace(/\\/g, '/');
+  var labRaw = fs.readFileSync(DEBUG_LAB_JS, 'utf8');
+  try {
+    new vm.Script(labRaw, { filename: labRel });
+  } catch (e) {
+    errors.push('[a] Syntax error in ' + labRel + ': ' + e.message);
+  }
+  var labClean = stripJsComments(labRaw);
+  var labEs6 = labClean.match(ES6_RE);
+  if (labEs6) {
+    errors.push('[a] ES6+ token "' + labEs6[0].trim() + '" in ' + labRel);
   }
 }
 
@@ -189,7 +207,7 @@ for (var oi = 0; oi < ORPHAN_REFS.length; oi++) {
   }
 }
 
-console.log('STRIDE Next UI Check (' + jsFiles.length + ' JS, ' + cssFiles.length + ' CSS, ' + frKeys.length + ' i18n keys)');
+console.log('STRIDE Next UI Check (' + checkedJsCount + ' JS, ' + cssFiles.length + ' CSS, ' + frKeys.length + ' i18n keys)');
 if (warnings.length) {
   console.log('\nWARNINGS (' + warnings.length + '):');
   for (var wi = 0; wi < warnings.length; wi++) console.log('  - ' + warnings[wi]);

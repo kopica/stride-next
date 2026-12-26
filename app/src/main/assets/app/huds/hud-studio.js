@@ -202,15 +202,6 @@
     return (h === '#F59E0B' || h === '#22C55E') ? '#12151c' : '#ffffff';
   }
 
-  function formatMmssShort(sec) {
-    var s = Math.max(0, Math.floor(sec || 0));
-    var h = Math.floor(s / 3600);
-    var m = Math.floor((s % 3600) / 60);
-    var r = s % 60;
-    var mm = h > 0 ? (m < 10 ? '0' + m : '' + m) : '' + m;
-    return (h > 0 ? h + ':' : '') + mm + ':' + (r < 10 ? '0' + r : '' + r);
-  }
-
   function zoneRangeText(idx) {
     if (!hrTracker || !hrTracker.zones || !hrTracker.bounds) return '';
     var n = hrTracker.zones.length;
@@ -407,15 +398,7 @@
   }
 
   function resolveWindow(rangeKey, samples, nowTs) {
-    if (rangeKey === '30m') return { winMin: 30, winMs: 30 * 60000 };
-    if (rangeKey === 'all') {
-      var originTs = sessionStartAt || nowTs;
-      if (samples && samples.length && samples[0].ts < originTs) originTs = samples[0].ts;
-      var elapsedMin = Math.max(0, (nowTs - originTs) / 60000);
-      var winMin = Math.max(5, Math.ceil(Math.max(0.1, elapsedMin) / 5) * 5);
-      return { winMin: winMin, winMs: winMin * 60000 };
-    }
-    return { winMin: 10, winMs: 10 * 60000 };
+    return STRIDE_HUD_COMMON.resolveTimeWindow(rangeKey, samples, sessionStartAt, nowTs);
   }
 
   function syncAxisSpans(axisEl, winMin) {
@@ -572,38 +555,10 @@
       return;
     }
 
-    var cutoffTs = nowTs - win.winMs;
-    var gapMs = Math.max(HR_GAP_MS, win.winMs * 0.04);
-    var rawSegs = [];
-    var curSeg = [];
-    var prevTs = 0;
-    var lastBefore = null;
-    var anchored = false;
-    var cntBpm = 0;
+    var segData = STRIDE_HUD_COMMON.buildHrSegments(hrSamples, nowTs, win.winMs, HR_GAP_MS);
+    var rawSegs = segData.segments;
 
-    for (var i = 0; i < hrSamples.length; i++) {
-      var smp = hrSamples[i];
-      if (smp.ts < cutoffTs) { lastBefore = smp; continue; }
-      if (smp.ts > nowTs) continue;
-      if (!anchored) {
-        anchored = true;
-        if (lastBefore && (smp.ts - lastBefore.ts) <= gapMs) {
-          var ratio = (cutoffTs - lastBefore.ts) / Math.max(1, smp.ts - lastBefore.ts);
-          curSeg.push({ ts: cutoffTs, bpm: lastBefore.bpm + (smp.bpm - lastBefore.bpm) * ratio });
-          prevTs = cutoffTs;
-        }
-      }
-      if (prevTs > 0 && (smp.ts - prevTs) > gapMs && curSeg.length) {
-        rawSegs.push(curSeg);
-        curSeg = [];
-      }
-      curSeg.push(smp);
-      prevTs = smp.ts;
-      cntBpm++;
-    }
-    if (curSeg.length) rawSegs.push(curSeg);
-
-    if (!cntBpm || !rawSegs.length) {
+    if (!segData.count || !rawSegs.length) {
       els.hcArea.setAttribute('d', '');
       els.hcHalo.setAttribute('d', '');
       els.hcLine.setAttribute('d', '');
@@ -821,53 +776,16 @@
   }
 
   function bindCardSwipe(cardEl, onStep) {
-    var tActive = false;
-    var sx = 0;
-    var sy = 0;
-    cardEl.addEventListener('touchstart', function (e) {
-      var pt = e.touches && e.touches[0];
-      if (!pt || (e.touches && e.touches.length > 1) || isInteractiveTarget(e.target, cardEl)) {
-        tActive = false;
-        return;
-      }
-      tActive = true;
-      sx = pt.clientX;
-      sy = pt.clientY;
-    }, { passive: true });
-    cardEl.addEventListener('touchend', function (e) {
-      if (!tActive) return;
-      tActive = false;
-      if (longPressConsumed) { longPressConsumed = false; return; }
-      var pt = e.changedTouches && e.changedTouches[0];
-      if (!pt) return;
-      var dx = pt.clientX - sx;
-      var dy = pt.clientY - sy;
-      if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.3) {
-        onStep(dx < 0 ? 1 : -1);
-      }
-    }, { passive: true });
-    cardEl.addEventListener('touchcancel', function () { tActive = false; });
-
-    var mActive = false;
-    var mx = 0;
-    var my = 0;
-    cardEl.addEventListener('mousedown', function (e) {
-      if (isInteractiveTarget(e.target, cardEl)) { mActive = false; return; }
-      mActive = true;
-      mx = e.clientX;
-      my = e.clientY;
-    });
-    cardEl.addEventListener('mouseup', function (e) {
-      if (!mActive) return;
-      mActive = false;
-      if (longPressConsumed) { longPressConsumed = false; return; }
-      var dx = e.clientX - mx;
-      var dy = e.clientY - my;
-      if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.3) {
-        onStep(dx < 0 ? 1 : -1);
+    STRIDE_TOUCH.swipe(cardEl, onStep, {
+      shouldIgnoreTarget: isInteractiveTarget,
+      shouldCancel: function () {
+        if (longPressConsumed) {
+          longPressConsumed = false;
+          return true;
+        }
+        return false;
       }
     });
-    cardEl.addEventListener('mouseleave', function () { mActive = false; });
   }
 
   function syncRightReadoutsDom(s, p, elevDisp, elevUnitShort) {
@@ -986,7 +904,7 @@
       setText(els.hcPctLbl, String(pctInfo.suffix || '%').replace(/^%\s*/, '') || '%');
 
       if (hcTimeMode === 'session') {
-        setText(els.hcTimeVal, formatMmssShort(s.elapsedSec));
+        setText(els.hcTimeVal, STRIDE_UNITS.mmss(s.elapsedSec));
         setStyle(els.hcTimeVal, 'color', '#E2E8F0');
         setText(els.hcTimeLbl, t('stu_session_tag'));
       } else {
@@ -1106,7 +1024,7 @@
           }
         }
         setText(cache.stZPcts[zi2], pct + '%');
-        setText(cache.stZTimes[zi2], secVal > 0 ? formatMmssShort(secVal) : '');
+        setText(cache.stZTimes[zi2], secVal > 0 ? STRIDE_UNITS.mmss(Math.floor(secVal)) : '');
       }
     }
   }

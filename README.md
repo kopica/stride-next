@@ -100,7 +100,8 @@ To report compatibility with another ProForm / NordicTrack / Freemotion FitPro c
 
 ```bash
 adb -s <console-ip>:5555 shell am broadcast -a dev.stride.next.DUMP_FLIGHTBOX
-adb -s <console-ip>:5555 pull /sdcard/Android/data/dev.stride.next/files/flightbox/ ./flightbox/
+# Internal app storage (filesDir/flightbox/) — pull via run-as on debug builds:
+adb -s <console-ip>:5555 exec-out run-as dev.stride.next tar -cf - files/flightbox | tar -xf - -C ./
 ```
 
 ---

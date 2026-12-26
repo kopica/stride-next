@@ -68,7 +68,13 @@ class PhysicalLab(
     /** Starts a new run and returns its id (folder name). */
     fun startRun(scenarioIdsCsv: String, language: String): String = synchronized(lock) {
         finishScenarioLocked(null)
-        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        val baseStamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        var stamp = baseStamp
+        var suffix = 2
+        while (File(baseDir, stamp).exists()) {
+            stamp = "${baseStamp}_$suffix"
+            suffix++
+        }
         val dir = File(baseDir, stamp)
         dir.mkdirs()
         runDir = dir
@@ -227,7 +233,12 @@ class PhysicalLab(
     }
 
     private fun pruneRunsLocked() {
-        val dirs = baseDir.listFiles { f -> f.isDirectory }?.sortedByDescending { it.name } ?: return
-        for (old in dirs.drop(MAX_RUNS)) old.deleteRecursively()
+        val activeName = runDir?.name
+        val dirs = baseDir.listFiles { f -> f.isDirectory }
+            ?.filter { it.name != activeName }
+            ?.sortedByDescending { it.name }
+            ?: return
+        val keepOld = (MAX_RUNS - if (activeName != null) 1 else 0).coerceAtLeast(0)
+        for (old in dirs.drop(keepOld)) old.deleteRecursively()
     }
 }

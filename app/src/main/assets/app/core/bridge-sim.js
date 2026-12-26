@@ -55,49 +55,6 @@
   function normalizeName(raw) {
     return normStr(raw).replace(/\s+/g, ' ').slice(0, 20);
   }
-  function isStrictlyIncreasingBounds(arr) {
-    if (!arr || !arr.length) return false;
-    if (arr[0] < 40 || arr[arr.length - 1] > 230) return false;
-    for (var i = 0; i < arr.length - 1; i++) {
-      if (!(arr[i] < arr[i + 1])) return false;
-    }
-    return true;
-  }
-  function normalizeHrZoneConfig(zc) {
-    var src = zc || {};
-    var cntNum = parseInt(src.zoneCount, 10);
-    var cnt = clamp(isNaN(cntNum) ? 5 : cntNum, 3, 5);
-    var ageNum = parseInt(src.age, 10);
-    var age = clamp(isNaN(ageNum) ? 35 : ageNum, 10, 100);
-    var fRaw = normStr(src.maxHrFormula).toUpperCase();
-    var formula = (fRaw === 'TANAKA' || fRaw === 'MANUAL') ? fRaw : 'FOX';
-    var cmNum = parseInt(src.customMaxHr, 10);
-    var customMaxHr = clamp(isNaN(cmNum) ? 190 : cmNum, 120, 230);
-    var rNum = parseInt(src.restingHr, 10);
-    var restingHr = clamp(isNaN(rNum) ? 60 : rNum, 30, 120);
-    var lNum = parseInt(src.lthr, 10);
-    var lthr = (!isNaN(lNum) && lNum > 0) ? clamp(lNum, 80, 220) : 0;
-    var mRaw = normStr(src.calculationMethod).toUpperCase();
-    var method = (mRaw === 'KARVONEN_HRR' || mRaw === 'PERCENT_LTHR' || mRaw === 'MANUAL') ? mRaw : 'PERCENT_MAX';
-    var rawManual = Array.isArray(src.manualBoundsBpm) ? src.manualBoundsBpm : [];
-    var parsedManual = [];
-    for (var i = 0; i < rawManual.length; i++) {
-      var bv = parseInt(rawManual[i], 10);
-      if (!isNaN(bv)) parsedManual.push(bv);
-    }
-    var cleanManual = (parsedManual.length === cnt - 1 && isStrictlyIncreasingBounds(parsedManual)) ? parsedManual : [];
-    if (method === 'MANUAL' && !cleanManual.length) method = 'PERCENT_MAX';
-    return {
-      age: age,
-      maxHrFormula: formula,
-      customMaxHr: customMaxHr,
-      restingHr: restingHr,
-      lthr: lthr,
-      calculationMethod: method,
-      zoneCount: cnt,
-      manualBoundsBpm: cleanManual
-    };
-  }
   function mergeHudPrefs(existingExt, hudPrefsPatch) {
     var extOut = clone(existingExt || {}) || {};
     var all = (extOut.hudPrefs && typeof extOut.hudPrefs === 'object') ? extOut.hudPrefs : {};
@@ -532,7 +489,7 @@
           var k = keys[ki];
           mergedZc[k] = (patch.hrZoneConfig[k] !== undefined) ? patch.hrZoneConfig[k] : curZc[k];
         }
-        p.hr.zoneConfig = normalizeHrZoneConfig(mergedZc);
+        p.hr.zoneConfig = global.STRIDE_HR_ZONES.normalizeConfig({ hr: { zoneConfig: mergedZc } });
       }
       if (patch.warmupMin != null) {
         var wm = Number(patch.warmupMin);

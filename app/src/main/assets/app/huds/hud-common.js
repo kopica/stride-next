@@ -511,6 +511,63 @@
     };
   }
 
+  function resolveTimeWindow(rangeKey, samples, sessionStartAt, nowTs) {
+    if (rangeKey === '30m') return { winMin: 30, winMs: 30 * 60000 };
+    if (rangeKey === 'all') {
+      var originTs = sessionStartAt || nowTs;
+      if (samples && samples.length && samples[0].ts < originTs) originTs = samples[0].ts;
+      var elapsedMin = Math.max(0, (nowTs - originTs) / 60000);
+      var winMin = Math.max(5, Math.ceil(Math.max(0.1, elapsedMin) / 5) * 5);
+      return { winMin: winMin, winMs: winMin * 60000 };
+    }
+    return { winMin: 10, winMs: 10 * 60000 };
+  }
+
+  function buildHrSegments(samples, nowTs, winMs, baseGapMs) {
+    var segments = [];
+    if (!samples || !samples.length) {
+      return { segments: segments, count: 0, sum: 0, max: 0 };
+    }
+    var cutoffTs = nowTs - winMs;
+    var gapMs = Math.max(baseGapMs || 16000, winMs * 0.04);
+    var curSeg = [];
+    var prevTs = 0;
+    var lastBefore = null;
+    var anchored = false;
+    var sum = 0;
+    var count = 0;
+    var max = 0;
+
+    for (var i = 0; i < samples.length; i++) {
+      var smp = samples[i];
+      if (smp.ts < cutoffTs) {
+        lastBefore = smp;
+        continue;
+      }
+      if (smp.ts > nowTs) continue;
+      if (!anchored) {
+        anchored = true;
+        if (lastBefore && (smp.ts - lastBefore.ts) <= gapMs) {
+          var ratio = (cutoffTs - lastBefore.ts) / Math.max(1, smp.ts - lastBefore.ts);
+          var edgeBpm = lastBefore.bpm + (smp.bpm - lastBefore.bpm) * ratio;
+          curSeg.push({ ts: cutoffTs, bpm: edgeBpm });
+          prevTs = cutoffTs;
+        }
+      }
+      if (prevTs > 0 && (smp.ts - prevTs) > gapMs && curSeg.length) {
+        segments.push(curSeg);
+        curSeg = [];
+      }
+      curSeg.push({ ts: smp.ts, bpm: smp.bpm });
+      prevTs = smp.ts;
+      sum += smp.bpm;
+      count++;
+      if (smp.bpm > max) max = smp.bpm;
+    }
+    if (curSeg.length) segments.push(curSeg);
+    return { segments: segments, count: count, sum: sum, max: max };
+  }
+
   /**
    * Shared HR curve smoothing for ALL HUDs (Studio, Track, future plugins).
    * Zoom-independent (identical responsiveness on 10m / 30m / All):
@@ -922,6 +979,8 @@
     updateFan: updateFan,
     bindControls: bindControls,
     createHrTracker: createHrTracker,
+    resolveTimeWindow: resolveTimeWindow,
+    buildHrSegments: buildHrSegments,
     smoothHrSeries: smoothHrSeries,
     buildTrendPath: buildTrendPath,
     attachOverlays: attachOverlays,

@@ -224,7 +224,6 @@ class ProfileRepository(private val store: ConfigStore) {
         ).normalized()
 
         val takenIds = LinkedHashSet<String>()
-        val seenNames = LinkedHashSet<String>()
         val profiles = ArrayList<UserProfile>(legacy.people.size)
 
         val cleanedPeople = ArrayList<Pair<LegacySettingsSnapshot.LegacyPerson, String>>(legacy.people.size)
@@ -266,7 +265,6 @@ class ProfileRepository(private val store: ConfigStore) {
                 HrPrefs(source = AppConfigDefaults.HR_AUTO, address = "", name = "")
             }
             takenIds.add(id)
-            seenNames.add(cleanName.lowercase())
             profiles.add(
                 UserProfile(
                     id = id,

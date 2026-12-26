@@ -82,15 +82,6 @@
     return global.STRIDE_HUDS ? global.STRIDE_HUDS.list() : [];
   }
 
-  function isInsideButton(node, stopEl) {
-    var el = node;
-    while (el && el !== stopEl) {
-      if (el.tagName && String(el.tagName).toUpperCase() === 'BUTTON') return true;
-      el = el.parentNode;
-    }
-    return false;
-  }
-
   // ---- Tab 1: Dedicated Navigable Workout Display Picker ------------------
   function renderHudTab(box, p) {
     var name = displayName(p);
@@ -196,54 +187,7 @@
 
     var showcase = document.getElementById('psHudShowcase');
     if (showcase && canNav) {
-      var touchActive = false;
-      var sx = 0;
-      var sy = 0;
-      showcase.addEventListener('touchstart', function (e) {
-        var pt = e.touches && e.touches[0];
-        if (!pt || (e.touches && e.touches.length > 1) || isInsideButton(e.target, showcase)) {
-          touchActive = false;
-          return;
-        }
-        touchActive = true;
-        sx = pt.clientX;
-        sy = pt.clientY;
-      }, { passive: true });
-      showcase.addEventListener('touchend', function (e) {
-        if (!touchActive) return;
-        touchActive = false;
-        var pt = e.changedTouches && e.changedTouches[0];
-        if (!pt) return;
-        var dx = pt.clientX - sx;
-        var dy = pt.clientY - sy;
-        if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.3) {
-          stepHud(dx < 0 ? 1 : -1);
-        }
-      }, { passive: true });
-      showcase.addEventListener('touchcancel', function () { touchActive = false; });
-
-      var mouseActive = false;
-      var mx = 0;
-      var my = 0;
-      showcase.addEventListener('mousedown', function (e) {
-        if (isInsideButton(e.target, showcase)) {
-          mouseActive = false;
-          return;
-        }
-        mouseActive = true;
-        mx = e.clientX;
-        my = e.clientY;
-      });
-      showcase.addEventListener('mouseup', function (e) {
-        if (!mouseActive) return;
-        mouseActive = false;
-        var dx = e.clientX - mx;
-        var dy = e.clientY - my;
-        if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.3) {
-          stepHud(dx < 0 ? 1 : -1);
-        }
-      });
-      showcase.addEventListener('mouseleave', function () { mouseActive = false; });
+      STRIDE_TOUCH.swipe(showcase, stepHud);
     }
   }
 

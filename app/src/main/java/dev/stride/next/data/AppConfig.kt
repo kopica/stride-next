@@ -44,7 +44,6 @@ object AppConfigDefaults {
     const val DEFAULT_CENTER_VIEW = CENTER_VIEW_TRACK
 
     const val HUD_TRACK = "track"
-    const val HUD_PACER = "pacer"
     const val DEFAULT_HUD_ID = HUD_TRACK
 
     const val HR_AUTO = "auto"
@@ -422,32 +421,65 @@ data class WorkoutSession(
     val hrBoundsBpm: List<Int> = emptyList(),
     val hrZoneSecs: List<Int> = emptyList(),
 ) {
+    fun normalized(): WorkoutSession = copy(
+        durationSec = durationSec.coerceAtLeast(0),
+        distanceM = if (distanceM.isFinite()) distanceM.coerceAtLeast(0.0) else 0.0,
+        mode = mode.trim().take(24).ifBlank { "free" },
+        hrMethod = hrMethod.trim().take(32),
+        hrBoundsBpm = hrBoundsBpm.filter { it in 40..230 }.take(4),
+        hrZoneSecs = hrZoneSecs.map { it.coerceAtLeast(0) }.take(5),
+    )
+
     fun toMap(): Map<String, Any?> {
+        val n = normalized()
         val out = LinkedHashMap<String, Any?>()
-        out["timestampMs"] = timestampMs
-        out["durationSec"] = durationSec.coerceAtLeast(0)
-        out["distanceM"] = if (distanceM.isFinite()) distanceM.coerceAtLeast(0.0) else 0.0
-        out["mode"] = mode.ifBlank { "free" }
-        if (hrMethod.isNotBlank()) out["hrMethod"] = hrMethod
-        if (hrBoundsBpm.isNotEmpty()) out["hrBoundsBpm"] = hrBoundsBpm
-        if (hrZoneSecs.isNotEmpty()) out["hrZoneSecs"] = hrZoneSecs
+        out["timestampMs"] = n.timestampMs
+        out["durationSec"] = n.durationSec
+        out["distanceM"] = n.distanceM
+        out["mode"] = n.mode
+        if (n.hrMethod.isNotBlank()) out["hrMethod"] = n.hrMethod
+        if (n.hrBoundsBpm.isNotEmpty()) out["hrBoundsBpm"] = n.hrBoundsBpm
+        if (n.hrZoneSecs.isNotEmpty()) out["hrZoneSecs"] = n.hrZoneSecs
         return out
     }
 
     companion object {
+        fun fromHrSnapshot(
+            timestampMs: Long,
+            durationSec: Int,
+            distanceM: Double,
+            mode: String?,
+            hrSnapshotJson: String?,
+        ): WorkoutSession {
+            val rawSnap = hrSnapshotJson.orEmpty()
+            val snap = if (rawSnap.isNotBlank()) JsonCodec.parseObject(rawSnap) else null
+            val hrMethod = snap?.str("method", "") ?: ""
+            val hrBounds = (snap?.get("boundsBpm") as? List<*>)
+                ?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList()
+            val hrSecs = (snap?.get("zoneSecs") as? List<*>)
+                ?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList()
+            return WorkoutSession(
+                timestampMs = timestampMs,
+                durationSec = durationSec,
+                distanceM = distanceM,
+                mode = mode.orEmpty(),
+                hrMethod = hrMethod,
+                hrBoundsBpm = hrBounds,
+                hrZoneSecs = hrSecs,
+            ).normalized()
+        }
+
         fun fromMap(map: Map<String, Any?>): WorkoutSession? {
             val ts = (map["timestampMs"] as? Number)?.toLong() ?: return null
-            val dur = map.int("durationSec", 0).coerceAtLeast(0)
-            val dist = map.dbl("distanceM", 0.0).coerceAtLeast(0.0)
-            val mode = map.str("mode", "free").ifBlank { "free" }
+            val dur = map.int("durationSec", 0)
             if (ts <= 0L || dur <= 0) return null
+            val dist = map.dbl("distanceM", 0.0)
+            val mode = map.str("mode", "free")
             val bounds = (map["hrBoundsBpm"] as? List<*>)
-                ?.mapNotNull { (it as? Number)?.toInt()?.takeIf { b -> b in 40..230 } }
-                ?.take(4) ?: emptyList()
+                ?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList()
             val zSecs = (map["hrZoneSecs"] as? List<*>)
-                ?.mapNotNull { (it as? Number)?.toInt()?.coerceAtLeast(0) }
-                ?.take(5) ?: emptyList()
-            return WorkoutSession(ts, dur, dist, mode.take(24), map.str("hrMethod", "").take(32), bounds, zSecs)
+                ?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList()
+            return WorkoutSession(ts, dur, dist, mode, map.str("hrMethod", ""), bounds, zSecs).normalized()
         }
     }
 }
@@ -470,13 +502,6 @@ data class UserProfile(
 ) {
     val isGuest: Boolean get() = id == AppConfigDefaults.GUEST_ID
 
-    /** Convenience key for legacy speed-unit bridges (`"kph"` | `"mph"` | `"pace"`). */
-    fun effectiveSpeedUnit(): String = when {
-        speedMode == AppConfigDefaults.SPEED_MODE_PACE -> "pace"
-        unitSystem == AppConfigDefaults.UNIT_IMPERIAL -> "mph"
-        else -> "kph"
-    }
-
     fun normalized(): UserProfile = copy(
         name = if (isGuest) name.ifBlank { "Guest" } else AppConfigDefaults.normalizeName(name),
         color = AppConfigDefaults.normalizeColor(color),
@@ -488,7 +513,7 @@ data class UserProfile(
         centerView = AppConfigDefaults.normalizeCenterView(centerView),
         hr = hr.normalized(),
         workout = workout.normalized(),
-        history = history.take(30),
+        history = history.take(30).map { it.normalized() },
     )
 
     /** Applies a partial JSON patch map (from WebView `saveProfileJson`) and returns a normalized profile. */

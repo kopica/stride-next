@@ -338,11 +338,80 @@
     };
   }
 
+  function swipe(el, onStep, opts) {
+    if (!el || typeof onStep !== 'function') return el;
+    opts = opts || {};
+    var minDx = opts.minDx != null ? opts.minDx : 48;
+    var ratio = opts.ratio != null ? opts.ratio : 1.3;
+    var ignoreTarget = opts.shouldIgnoreTarget || function (node, stopEl) {
+      var cur = node;
+      while (cur && cur !== stopEl) {
+        if (cur.tagName && String(cur.tagName).toUpperCase() === 'BUTTON') return true;
+        cur = cur.parentNode;
+      }
+      return false;
+    };
+    var shouldCancel = opts.shouldCancel || null;
+
+    var touchActive = false;
+    var sx = 0;
+    var sy = 0;
+    el.addEventListener('touchstart', function (e) {
+      var pt = e.touches && e.touches[0];
+      if (!pt || (e.touches && e.touches.length > 1) || ignoreTarget(e.target, el)) {
+        touchActive = false;
+        return;
+      }
+      touchActive = true;
+      sx = pt.clientX;
+      sy = pt.clientY;
+    }, { passive: true });
+    el.addEventListener('touchend', function (e) {
+      if (!touchActive) return;
+      touchActive = false;
+      if (shouldCancel && shouldCancel()) return;
+      var pt = e.changedTouches && e.changedTouches[0];
+      if (!pt) return;
+      var dx = pt.clientX - sx;
+      var dy = pt.clientY - sy;
+      if (Math.abs(dx) >= minDx && Math.abs(dx) > Math.abs(dy) * ratio) {
+        onStep(dx < 0 ? 1 : -1);
+      }
+    }, { passive: true });
+    el.addEventListener('touchcancel', function () { touchActive = false; });
+
+    var mouseActive = false;
+    var mx = 0;
+    var my = 0;
+    el.addEventListener('mousedown', function (e) {
+      if (ignoreTarget(e.target, el)) {
+        mouseActive = false;
+        return;
+      }
+      mouseActive = true;
+      mx = e.clientX;
+      my = e.clientY;
+    });
+    el.addEventListener('mouseup', function (e) {
+      if (!mouseActive) return;
+      mouseActive = false;
+      if (shouldCancel && shouldCancel()) return;
+      var dx = e.clientX - mx;
+      var dy = e.clientY - my;
+      if (Math.abs(dx) >= minDx && Math.abs(dx) > Math.abs(dy) * ratio) {
+        onStep(dx < 0 ? 1 : -1);
+      }
+    });
+    el.addEventListener('mouseleave', function () { mouseActive = false; });
+    return el;
+  }
+
   var api = {
     nowMs: nowMs,
     tap: tap,
     tapInstant: tapInstant,
     stepper: stepper,
+    swipe: swipe,
     stopAllSteppers: stopAllSteppers,
     suppress: suppress,
     justWoke: justWoke,
