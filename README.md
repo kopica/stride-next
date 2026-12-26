@@ -149,6 +149,12 @@ All workout displays live exclusively in Zone B (`app/src/main/assets/app/huds/`
 
 ---
 
+## Roadmap
+
+See [ROADMAP.md](ROADMAP.md) (English & Français) for planned features—including target HR auto-regulation, lap/interval timers, `.zwo`/JSON structured workouts, `.FIT`/`.TCX` exports, local Wi-Fi portal, read-only BLE FTMS, and explicit non-goals.
+
+---
+
 ## Credits & License
 
 - Derived from **[STRIDE](https://github.com/keranm/strideApp)** by The Idea Works (`Copyright 2026 The Idea Works — https://theidea.works`), licensed under the **Apache License, Version 2.0**.
