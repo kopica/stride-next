@@ -31,6 +31,7 @@ data class LegacySettingsSnapshot(
 
 /** Persistence abstraction so [ProfileRepository] is 100% pure-JVM testable. */
 interface ConfigStore {
+    fun hasDocument(): Boolean = readDocument() != null
     fun readDocument(): String?
     fun writeDocument(json: String)
     fun backupCorruptDocument() {}
@@ -67,6 +68,8 @@ class AndroidConfigStore(context: Context) : ConfigStore {
     private val appContext = context.applicationContext
     private val file = File(appContext.filesDir, FILE_NAME)
     private val tmpFile = File(appContext.filesDir, "$FILE_NAME.tmp")
+
+    override fun hasDocument(): Boolean = file.isFile
 
     override fun readDocument(): String? = try {
         if (file.isFile) file.readText(Charsets.UTF_8) else null
@@ -186,11 +189,14 @@ class ProfileRepository(private val store: ConfigStore) {
     }
 
     private fun loadOrMigrate(): AppDocument {
-        val raw = store.readDocument()
-        if (!raw.isNullOrBlank()) {
-            val parsed = AppDocument.fromJson(raw)
-            if (parsed != null) return parsed
+        if (store.hasDocument()) {
+            val raw = store.readDocument()
+            if (!raw.isNullOrBlank()) {
+                val parsed = AppDocument.fromJson(raw)
+                if (parsed != null) return parsed
+            }
             store.backupCorruptDocument()
+            return AppDocument()
         }
         val legacy = store.readLegacySnapshot()
         if (legacy != null) {

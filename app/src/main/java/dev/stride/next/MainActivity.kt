@@ -20,7 +20,6 @@ import dev.stride.next.bridge.AppBridge
 import dev.stride.next.bridge.BridgeHost
 import dev.stride.next.core.TreadmillBox
 import dev.stride.next.core.UsbLinkState
-import dev.stride.next.data.AndroidConfigStore
 import dev.stride.next.data.ProfileRepository
 import dev.stride.next.engine.EngineState
 import dev.stride.next.session.SessionCoordinator
@@ -50,14 +49,10 @@ class MainActivity : Activity() {
     }
 
     private lateinit var web: WebView
-    private val box: TreadmillBox by lazy { TreadmillBox.get(this) }
-    private val repo: ProfileRepository by lazy { ProfileRepository(AndroidConfigStore(this)) }
-    private val strap: HeartRate by lazy {
-        HeartRate(applicationContext) { addr, bpm -> coordinator.onExternalBpm(addr, bpm) }
-    }
-    private val coordinator: SessionCoordinator by lazy {
-        SessionCoordinator(box, repo, strap)
-    }
+    private val services: StrideAppServices by lazy { StrideAppServices.get(this) }
+    private val box: TreadmillBox get() = services.box
+    private val repo: ProfileRepository get() = services.repo
+    private val coordinator: SessionCoordinator get() = services.coordinator
 
     private val boxListener = TreadmillBox.Listener { state, usb ->
         pushStateOnUi(state, usb)
@@ -173,8 +168,10 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
 
-        savedInstanceState?.getString(KEY_ACTIVE_PROFILE_ID)?.takeIf { it.isNotBlank() }?.let { id ->
-            coordinator.selectProfile(id, force = true)
+        if (coordinator.activeProfileId() == null) {
+            savedInstanceState?.getString(KEY_ACTIVE_PROFILE_ID)?.takeIf { it.isNotBlank() }?.let { id ->
+                coordinator.selectProfile(id, force = true)
+            }
         }
 
         applyBrightness()
@@ -287,7 +284,9 @@ class MainActivity : Activity() {
         mainHandler.removeCallbacks(deepSleepRunnable)
         box.removeListener(boxListener)
         labSupport.detach(if (::web.isInitialized) web else null)
-        coordinator.shutdown()
+        if (!isChangingConfigurations && !box.currentState().hasActiveSession) {
+            coordinator.shutdown()
+        }
         if (::web.isInitialized) {
             try {
                 web.removeJavascriptInterface("Stride")
@@ -313,10 +312,7 @@ class MainActivity : Activity() {
             // Pause 5 Hz idle WebView repaints during Stage 2 deep sleep
             return
         }
-        val active = coordinator.activeProfile()
-        val who = active?.name.orEmpty()
-        val unit = active?.effectiveSpeedUnit() ?: "kph"
-        val json = state.toJson(who = who, speedUnit = unit)
+        val json = state.toJson(who = "", speedUnit = "kph")
         web.evaluateJavascript("window.render && window.render($json,\"${usb.name}\")", null)
     }
 

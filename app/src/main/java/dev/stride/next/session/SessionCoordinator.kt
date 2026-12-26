@@ -3,9 +3,16 @@ package dev.stride.next.session
 import dev.stride.next.core.HrSourceMode
 import dev.stride.next.core.TreadmillBox
 import dev.stride.next.data.AppConfigDefaults
+import dev.stride.next.data.GlobalConfig
 import dev.stride.next.data.JsonCodec
+import dev.stride.next.data.JsonCodec.bool
+import dev.stride.next.data.JsonCodec.int
+import dev.stride.next.data.JsonCodec.str
 import dev.stride.next.data.ProfileRepository
 import dev.stride.next.data.UserProfile
+import dev.stride.next.data.WorkoutSession
+import dev.stride.next.engine.EngineState
+import kotlin.math.roundToInt
 
 /**
  * Coordinates the currently selected [UserProfile] with the frozen [TreadmillBox]
@@ -24,10 +31,27 @@ class SessionCoordinator(
     private val repo: ProfileRepository,
     private val hr: HeartRateController,
 ) {
+    data class DeleteProfileResult(
+        val ok: Boolean,
+        val error: String,
+        val activeProfile: UserProfile?,
+    )
+
+    data class RecordSessionResult(
+        val ok: Boolean,
+        val error: String,
+        val profile: UserProfile?,
+    )
+
     private val lock = Any()
 
     @Volatile
     private var activeProfileId: String? = null
+    private var observedActive = false
+    private var sessionSeq = 0L
+    private var autoRecordedSeq = 0L
+    private var autoRecordedProfileId: String? = null
+    private var recordedClientSeq = 0L
 
     /** Snapshot of the currently active profile (`null` when on Home screen). */
     fun activeProfile(): UserProfile? {
@@ -49,7 +73,7 @@ class SessionCoordinator(
      */
     fun selectProfile(profileId: String, force: Boolean = false): UserProfile? = synchronized(lock) {
         val currentId = activeProfileId
-        if (!force && currentId != null && currentId != profileId && box.currentState().hasActiveSession) {
+        if (!force && currentId != profileId && box.currentState().hasActiveSession) {
             return null
         }
         val profile = repo.profileById(profileId) ?: return null
@@ -108,6 +132,168 @@ class SessionCoordinator(
         if (activeProfileId == removedId) {
             clearActiveProfile(resetGuest = false, force = true)
         }
+    }
+
+    /** Atomically updates shared console settings while keeping an active Guest workout protected. */
+    fun saveGlobalPatch(patch: Map<String, Any?>): GlobalConfig = synchronized(lock) {
+        val guestWorkoutActive = activeProfileId == AppConfigDefaults.GUEST_ID && box.currentState().hasActiveSession
+        val updated = repo.updateGlobal { g ->
+            val nextAllowGuest = if ("allowGuest" in patch) patch.bool("allowGuest", g.allowGuest) else g.allowGuest
+            g.copy(
+                language = if ("language" in patch) patch.str("language", g.language) else g.language,
+                allowGuest = if (guestWorkoutActive && !nextAllowGuest) true else nextAllowGuest,
+                brightness = if ("brightness" in patch) patch.str("brightness", g.brightness) else g.brightness,
+                sleepMin = if ("sleepMin" in patch) patch.int("sleepMin", g.sleepMin) else g.sleepMin,
+                uiScale = if ("uiScale" in patch) patch.int("uiScale", g.uiScale) else g.uiScale,
+                clock24h = if ("clock24h" in patch) patch.bool("clock24h", g.clock24h) else g.clock24h,
+            )
+        }
+        if (!updated.allowGuest && activeProfileId == AppConfigDefaults.GUEST_ID) {
+            refreshActiveProfile()
+        }
+        updated
+    }
+
+    /** Atomically resets global settings (and optionally all profiles) unless a workout blocks wiping. */
+    fun resetGlobalIfAllowed(keepProfiles: Boolean): Boolean = synchronized(lock) {
+        if (!keepProfiles && box.currentState().hasActiveSession) return false
+        repo.resetGlobal(keepProfiles = keepProfiles)
+        if (!keepProfiles) {
+            clearActiveProfile(resetGuest = true, force = true)
+        } else {
+            refreshActiveProfile()
+        }
+        true
+    }
+
+    /** Atomically deletes a profile unless that profile currently has an active workout. */
+    fun deleteProfileIfAllowed(profileId: String): DeleteProfileResult = synchronized(lock) {
+        if (box.currentState().hasActiveSession && activeProfileId == profileId) {
+            return DeleteProfileResult(ok = false, error = "workout_active", activeProfile = activeProfile())
+        }
+        val removed = repo.removeProfile(profileId)
+        if (removed && activeProfileId == profileId) {
+            clearActiveProfile(resetGuest = false, force = true)
+        }
+        DeleteProfileResult(
+            ok = removed,
+            error = if (removed) "" else "not_found",
+            activeProfile = null,
+        )
+    }
+
+    /**
+     * Observes engine state transitions to auto-record completed workouts on SUMMARY
+     * even if the WebView is detached or recreated during workout completion.
+     */
+    fun onEngineState(state: EngineState) = synchronized(lock) {
+        if (state.hasActiveSession) {
+            if (!observedActive) {
+                observedActive = true
+                sessionSeq++
+            }
+            return
+        }
+        if (observedActive && state.mode == "summary") {
+            val activeId = activeProfileId
+            if (activeId != null &&
+                activeId != AppConfigDefaults.GUEST_ID &&
+                state.elapsedSec >= 10.0 &&
+                autoRecordedSeq != sessionSeq &&
+                recordedClientSeq != sessionSeq
+            ) {
+                val baseSession = WorkoutSession(
+                    timestampMs = System.currentTimeMillis(),
+                    durationSec = state.elapsedSec.roundToInt().coerceAtLeast(10),
+                    distanceM = if (state.distanceM.isFinite()) state.distanceM.coerceAtLeast(0.0) else 0.0,
+                    mode = "free",
+                )
+                repo.updateProfile(activeId) { p ->
+                    p.copy(history = listOf(baseSession) + p.history)
+                }
+                autoRecordedSeq = sessionSeq
+                autoRecordedProfileId = activeId
+            }
+        }
+        observedActive = false
+    }
+
+    /** Records (or enriches in-place if auto-recorded) the completed workout session idempotently. */
+    fun recordSession(
+        durationSec: Int,
+        distanceM: Double,
+        mode: String?,
+        hrSnapshotJson: String?,
+    ): RecordSessionResult = synchronized(lock) {
+        val activeId = activeProfileId ?: return RecordSessionResult(false, "no_profile", null)
+        if (activeId == AppConfigDefaults.GUEST_ID || durationSec < 10) {
+            return RecordSessionResult(false, "ignored", null)
+        }
+        if (sessionSeq > 0L && recordedClientSeq == sessionSeq) {
+            return RecordSessionResult(false, "already_recorded", activeProfile())
+        }
+        val rawSnap = hrSnapshotJson.orEmpty()
+        val snap = if (rawSnap.isNotBlank()) JsonCodec.parseObject(rawSnap) else null
+        val hrMethod = (snap?.str("method", "") ?: "").trim().take(32)
+        val hrBounds = (snap?.get("boundsBpm") as? List<*>)
+            ?.mapNotNull { (it as? Number)?.toInt()?.takeIf { b -> b in 40..230 } }
+            ?.take(4) ?: emptyList()
+        val hrSecs = (snap?.get("zoneSecs") as? List<*>)
+            ?.mapNotNull { (it as? Number)?.toInt()?.coerceAtLeast(0) }
+            ?.take(5) ?: emptyList()
+        val cleanDist = if (distanceM.isFinite()) distanceM.coerceAtLeast(0.0) else 0.0
+        val cleanMode = mode.orEmpty().trim().take(24).ifBlank { "free" }
+
+        val updated = if (sessionSeq > 0L && autoRecordedSeq == sessionSeq && autoRecordedProfileId == activeId) {
+            repo.updateProfile(activeId) { p ->
+                val head = p.history.firstOrNull()
+                if (head != null) {
+                    val enriched = head.copy(
+                        durationSec = durationSec,
+                        distanceM = cleanDist,
+                        mode = cleanMode,
+                        hrMethod = hrMethod,
+                        hrBoundsBpm = hrBounds,
+                        hrZoneSecs = hrSecs,
+                    )
+                    p.copy(history = listOf(enriched) + p.history.drop(1))
+                } else {
+                    val fresh = WorkoutSession(
+                        timestampMs = System.currentTimeMillis(),
+                        durationSec = durationSec,
+                        distanceM = cleanDist,
+                        mode = cleanMode,
+                        hrMethod = hrMethod,
+                        hrBoundsBpm = hrBounds,
+                        hrZoneSecs = hrSecs,
+                    )
+                    p.copy(history = listOf(fresh) + p.history)
+                }
+            }
+        } else {
+            val session = WorkoutSession(
+                timestampMs = System.currentTimeMillis(),
+                durationSec = durationSec,
+                distanceM = cleanDist,
+                mode = cleanMode,
+                hrMethod = hrMethod,
+                hrBoundsBpm = hrBounds,
+                hrZoneSecs = hrSecs,
+            )
+            repo.updateProfile(activeId) { p ->
+                p.copy(history = listOf(session) + p.history)
+            }
+        }
+        if (updated != null && sessionSeq > 0L) {
+            recordedClientSeq = sessionSeq
+            autoRecordedSeq = sessionSeq
+            autoRecordedProfileId = activeId
+        }
+        RecordSessionResult(
+            ok = updated != null,
+            error = if (updated == null) "not_found" else "",
+            profile = updated,
+        )
     }
 
     /** Starts a BLE scan (call only after Android location/BLE permission is granted). */
@@ -186,6 +372,7 @@ class SessionCoordinator(
     /** Starts a workout using the active person's latest warm-up/cool-down configuration. */
     fun startWorkout() {
         synchronized(lock) {
+            if (box.currentState().hasActiveSession) return
             activeProfile()?.let { p ->
                 box.configureWorkout(
                     warmupMs = p.workout.warmupMs,
@@ -193,12 +380,17 @@ class SessionCoordinator(
                     cooldownMs = p.workout.cooldownMs,
                 )
             }
+            box.startWorkout()
         }
-        box.startWorkout()
     }
 
-    /** Ends the active workout using the active person's personal cool-down duration. */
+    /** Ends the active workout using the active person's personal cool-down duration (cancels countdown safely). */
     fun endActiveWorkout() {
+        val state = box.currentState()
+        if (state.awaitingStart) {
+            box.pauseBelt()
+            return
+        }
         val cdMs = activeProfile()?.workout?.cooldownMs ?: TreadmillBox.DEFAULT_COOLDOWN_MS
         box.endWorkout(cdMs)
     }
@@ -212,8 +404,9 @@ class SessionCoordinator(
     }
 
     /** JSON status snapshot for the active (or specified) person's personal HR monitor. */
-    fun hrStatusJson(profileId: String? = activeProfileId): String {
-        val profile = profileId?.let { repo.profileById(it) }
+    fun hrStatusJson(profileId: String? = null): String = synchronized(lock) {
+        val targetId = profileId ?: activeProfileId
+        val profile = targetId?.let { repo.profileById(it) }
         val pairedAddr = profile?.hr?.address.orEmpty()
         val pairedName = profile?.hr?.name.orEmpty()
         val isBound = pairedAddr.isNotBlank() &&
@@ -231,7 +424,7 @@ class SessionCoordinator(
             "name" to pairedName,
             "address" to pairedAddr,
         )
-        return JsonCodec.stringify(map)
+        JsonCodec.stringify(map)
     }
 
     fun hrFoundJson(): String {

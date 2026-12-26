@@ -335,4 +335,56 @@ class ProfileRepositoryTest {
         assertEquals("MANUAL", migrated.zoneConfig.calculationMethod)
         assertEquals(listOf(125, 155), migrated.zoneConfig.manualBoundsBpm)
     }
+
+    @Test
+    fun existingCorruptEmptyOrUnreadableDocumentNeverFallsBackToLegacyMigration() {
+        val legacy = LegacySettingsSnapshot(
+            people = listOf(LegacySettingsSnapshot.LegacyPerson("legacy_alice", "LegacyAlice", "kph")),
+            language = "en",
+        )
+
+        val corruptStore = InMemoryConfigStore(json = "{corrupt", legacy = legacy)
+        val corruptRepo = ProfileRepository(corruptStore)
+        assertEquals(1, corruptStore.corruptBackups)
+        assertEquals(0, corruptStore.writes)
+        assertTrue(corruptRepo.profiles().isEmpty())
+
+        val emptyStore = InMemoryConfigStore(json = "", legacy = legacy)
+        val emptyRepo = ProfileRepository(emptyStore)
+        assertEquals(1, emptyStore.corruptBackups)
+        assertEquals(0, emptyStore.writes)
+        assertTrue(emptyRepo.profiles().isEmpty())
+
+        val unreadableStore = InMemoryConfigStore(json = null, legacy = legacy, fileExists = true)
+        val unreadableRepo = ProfileRepository(unreadableStore)
+        assertEquals(1, unreadableStore.corruptBackups)
+        assertEquals(0, unreadableStore.writes)
+        assertTrue(unreadableRepo.profiles().isEmpty())
+    }
+
+    @Test
+    fun workoutHistoryPreservesNewestFirstInsertionOrderOnOfflineRtcReset() {
+        val repo = ProfileRepository(InMemoryConfigStore())
+        val alice = repo.addProfile("Alice")!!
+        val existing = (1..30).map { i ->
+            WorkoutSession(
+                timestampMs = 1_780_000_000_000L + i * 60_000L,
+                durationSec = 600 + i,
+                distanceM = 1_000.0 + i,
+                mode = "free",
+            )
+        }
+        val offlineResetWorkout = WorkoutSession(
+            timestampMs = 1_000_000L, // 1970 RTC fallback
+            durationSec = 1_800,
+            distanceM = 5_000.0,
+            mode = "free",
+        )
+        val updated = repo.updateProfile(alice.id) { p ->
+            p.copy(history = listOf(offlineResetWorkout) + existing)
+        }!!
+        assertEquals(30, updated.history.size)
+        assertEquals(1_000_000L, updated.history.first().timestampMs)
+        assertEquals(1_800, updated.history.first().durationSec)
+    }
 }

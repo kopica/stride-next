@@ -4,12 +4,8 @@ import android.webkit.JavascriptInterface
 import dev.stride.next.core.TreadmillBox
 import dev.stride.next.data.AppConfigDefaults
 import dev.stride.next.data.JsonCodec
-import dev.stride.next.data.JsonCodec.bool
-import dev.stride.next.data.JsonCodec.int
-import dev.stride.next.data.JsonCodec.str
 import dev.stride.next.data.ProfileRepository
 import dev.stride.next.data.UserProfile
-import dev.stride.next.data.WorkoutSession
 import dev.stride.next.session.SessionCoordinator
 import java.util.Locale
 import kotlin.math.round
@@ -69,19 +65,7 @@ class AppBridge(
     @JavascriptInterface
     fun saveGlobalJson(patchJson: String?): String {
         val patch = JsonCodec.parseObject(patchJson.orEmpty()) ?: return appStateJson()
-        val updated = repo.updateGlobal { g ->
-            g.copy(
-                language = if ("language" in patch) patch.str("language", g.language) else g.language,
-                allowGuest = if ("allowGuest" in patch) patch.bool("allowGuest", g.allowGuest) else g.allowGuest,
-                brightness = if ("brightness" in patch) patch.str("brightness", g.brightness) else g.brightness,
-                sleepMin = if ("sleepMin" in patch) patch.int("sleepMin", g.sleepMin) else g.sleepMin,
-                uiScale = if ("uiScale" in patch) patch.int("uiScale", g.uiScale) else g.uiScale,
-                clock24h = if ("clock24h" in patch) patch.bool("clock24h", g.clock24h) else g.clock24h,
-            )
-        }
-        if (!updated.allowGuest && coordinator.activeProfileId() == AppConfigDefaults.GUEST_ID) {
-            coordinator.refreshActiveProfile()
-        }
+        coordinator.saveGlobalPatch(patch)
         if ("brightness" in patch) {
             host.applyBrightness()
         }
@@ -90,16 +74,9 @@ class AppBridge(
 
     @JavascriptInterface
     fun resetGlobal(keepProfiles: Boolean): String {
-        if (!keepProfiles && box.currentState().hasActiveSession) {
-            return appStateJson()
+        if (coordinator.resetGlobalIfAllowed(keepProfiles = keepProfiles)) {
+            host.applyBrightness()
         }
-        repo.resetGlobal(keepProfiles = keepProfiles)
-        if (!keepProfiles) {
-            coordinator.clearActiveProfile(resetGuest = true, force = true)
-        } else {
-            coordinator.refreshActiveProfile()
-        }
-        host.applyBrightness()
         return appStateJson()
     }
 
@@ -125,19 +102,8 @@ class AppBridge(
 
     @JavascriptInterface
     fun deleteProfile(id: String?): String {
-        val cleanId = id.orEmpty()
-        if (box.currentState().hasActiveSession && coordinator.activeProfileId() == cleanId) {
-            return actionResultJson(ok = false, error = "workout_active", profile = coordinator.activeProfile())
-        }
-        val removed = repo.removeProfile(cleanId)
-        if (removed) {
-            coordinator.onProfileRemoved(cleanId)
-        }
-        return actionResultJson(
-            ok = removed,
-            error = if (removed) "" else "not_found",
-            profile = null,
-        )
+        val res = coordinator.deleteProfileIfAllowed(id.orEmpty())
+        return actionResultJson(ok = res.ok, error = res.error, profile = res.activeProfile)
     }
 
     // =========================================================================
@@ -235,32 +201,8 @@ class AppBridge(
 
     @JavascriptInterface
     fun recordSession(durationSec: Int, distanceM: Double, mode: String?, hrSnapshotJson: String?): String {
-        val activeId = coordinator.activeProfileId() ?: return actionResultJson(false, "no_profile", null)
-        if (activeId == AppConfigDefaults.GUEST_ID || durationSec < 10) {
-            return actionResultJson(false, "ignored", null)
-        }
-        val rawSnap = hrSnapshotJson.orEmpty()
-        val snap = if (rawSnap.isNotBlank()) JsonCodec.parseObject(rawSnap) else null
-        val hrMethod = (snap?.str("method", "") ?: "").trim().take(32)
-        val hrBounds = (snap?.get("boundsBpm") as? List<*>)
-            ?.mapNotNull { (it as? Number)?.toInt()?.takeIf { b -> b in 40..230 } }
-            ?.take(4) ?: emptyList()
-        val hrSecs = (snap?.get("zoneSecs") as? List<*>)
-            ?.mapNotNull { (it as? Number)?.toInt()?.coerceAtLeast(0) }
-            ?.take(5) ?: emptyList()
-        val session = WorkoutSession(
-            timestampMs = System.currentTimeMillis(),
-            durationSec = durationSec,
-            distanceM = if (distanceM.isFinite()) distanceM.coerceAtLeast(0.0) else 0.0,
-            mode = mode.orEmpty().trim().take(24).ifBlank { "free" },
-            hrMethod = hrMethod,
-            hrBoundsBpm = hrBounds,
-            hrZoneSecs = hrSecs,
-        )
-        val updated = repo.updateProfile(activeId) { p ->
-            p.copy(history = listOf(session) + p.history)
-        }
-        return actionResultJson(ok = updated != null, error = if (updated == null) "not_found" else "", profile = updated)
+        val res = coordinator.recordSession(durationSec, distanceM, mode, hrSnapshotJson)
+        return actionResultJson(ok = res.ok, error = res.error, profile = res.profile)
     }
 
     @JavascriptInterface fun home() = box.home()

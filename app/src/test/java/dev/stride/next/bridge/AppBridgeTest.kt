@@ -224,4 +224,16 @@ class AppBridgeTest {
         bridge.fan()
         assertEquals(listOf(1, 2, 3, 0, 0), box.setFanCalls)
     }
+
+    @Test
+    fun saveGlobalJsonKeepsAllowGuestTrueWhileGuestWorkoutIsActive() {
+        val (bridge, box, _) = newFixture()
+        assertTrue(JsonCodec.parseObject(bridge.selectProfile(AppConfigDefaults.GUEST_ID))!!.bool("ok"))
+        bridge.startWorkout()
+        assertTrue(box.currentState().hasActiveSession)
+
+        val after = JsonCodec.parseObject(bridge.saveGlobalJson("""{"allowGuest":false}"""))!!
+        assertTrue(after.obj("global")!!.bool("allowGuest"))
+        assertEquals(AppConfigDefaults.GUEST_ID, after.str("activeProfileId"))
+    }
 }

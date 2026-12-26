@@ -488,7 +488,7 @@ data class UserProfile(
         centerView = AppConfigDefaults.normalizeCenterView(centerView),
         hr = hr.normalized(),
         workout = workout.normalized(),
-        history = history.sortedByDescending { it.timestampMs }.take(30),
+        history = history.take(30),
     )
 
     /** Applies a partial JSON patch map (from WebView `saveProfileJson`) and returns a normalized profile. */

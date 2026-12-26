@@ -16,9 +16,11 @@ import dev.stride.next.session.HeartRateDevice
 class InMemoryConfigStore(
     var json: String? = null,
     var legacy: LegacySettingsSnapshot? = null,
+    var fileExists: Boolean? = null,
 ) : ConfigStore {
     var writes = 0
     var corruptBackups = 0
+    override fun hasDocument(): Boolean = fileExists ?: (json != null)
     override fun readDocument(): String? = json
     override fun writeDocument(json: String) {
         this.json = json
@@ -76,6 +78,8 @@ class FakeTreadmillBox(
     var lastExternalBpm: Int = -1
     var endedWithCooldownMs: Long = -1L
     var startCalls: Int = 0
+    var pauseCalls: Int = 0
+    var endWorkoutCalls: Int = 0
     val stepSpeedCalls = mutableListOf<Double>()
     val setSpeedCalls = mutableListOf<Double>()
     val setFanCalls = mutableListOf<Int>()
@@ -91,10 +95,10 @@ class FakeTreadmillBox(
     }
     override fun skipWarmup() {}
     override fun skipCooldown() {}
-    override fun pauseBelt() { state = state.copy(session = EngineSession.PAUSED) }
+    override fun pauseBelt() { pauseCalls++; state = state.copy(session = EngineSession.PAUSED) }
     override fun resumeBelt() { state = state.copy(session = EngineSession.ACTIVE) }
-    override fun endWorkout() { endedWithCooldownMs = lastCooldownMs; state = state.copy(session = EngineSession.SUMMARY) }
-    override fun endWorkout(cooldownMs: Long) { endedWithCooldownMs = cooldownMs; state = state.copy(session = EngineSession.SUMMARY) }
+    override fun endWorkout() { endWorkoutCalls++; endedWithCooldownMs = lastCooldownMs; state = state.copy(session = EngineSession.SUMMARY) }
+    override fun endWorkout(cooldownMs: Long) { endWorkoutCalls++; endedWithCooldownMs = cooldownMs; state = state.copy(session = EngineSession.SUMMARY) }
     override fun home() { state = state.copy(session = EngineSession.WELCOME) }
     override fun stepSpeed(deltaKph: Double) { stepSpeedCalls += deltaKph }
     override fun setSpeed(kph: Double) {

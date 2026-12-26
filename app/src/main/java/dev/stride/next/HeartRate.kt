@@ -12,7 +12,11 @@ import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -108,6 +112,54 @@ class HeartRate(
 
     override val available: Boolean get() = adapter?.isEnabled == true
 
+    private val btStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != BluetoothAdapter.ACTION_STATE_CHANGED) return
+            when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
+                BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
+                    val notifyZero: Boolean
+                    synchronized(bleLock) {
+                        cancelRunnable(retryRunnable)
+                        retryRunnable = null
+                        stopScanLocked(resumeSeek = false)
+                        stopSeekLocked()
+                        closeGattLocked()
+                        notifyZero = lastBpm > 0 || connected
+                        connected = false
+                        lastAt = 0L
+                        lastBpm = 0
+                        battery = -1
+                        retryCount = 0
+                        subscribeRetries = 0
+                    }
+                    if (notifyZero) onBpmChanged?.invoke("", 0)
+                }
+                BluetoothAdapter.STATE_ON -> {
+                    synchronized(bleLock) {
+                        if (wanted.isNotBlank() && gatt == null && !seeking && !scanning && retryRunnable == null) {
+                            retryCount = 0
+                            seekLocked()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    init {
+        val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                appContext.registerReceiver(btStateReceiver, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                appContext.registerReceiver(btStateReceiver, filter)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "hr: failed to register Bluetooth state receiver (${e.message})")
+        }
+    }
+
     override fun bpm(): Int =
         if (lastBpm > 0 && SystemClock.elapsedRealtime() - lastAt < STALE_MS) lastBpm else 0
 
@@ -122,6 +174,11 @@ class HeartRate(
 
             // Avoid running two concurrent LOW_LATENCY scans on Android 7.0
             stopSeekLocked()
+            cancelRunnable(retryRunnable)
+            retryRunnable = null
+            if (!connected && gatt != null) {
+                closeGattLocked()
+            }
 
             seen.clear()
             // Include already-bonded BLE/dual Bluetooth devices (skip Classic-only audio/HID)
@@ -238,7 +295,9 @@ class HeartRate(
         if (address.isBlank()) return
         val notifyZero: Boolean
         synchronized(bleLock) {
-            if (address.equals(wanted, ignoreCase = true) && (connected || seeking || gatt != null)) {
+            if (address.equals(wanted, ignoreCase = true) &&
+                (connected || seeking || scanning || gatt != null || retryRunnable != null)
+            ) {
                 return
             }
             notifyZero = lastBpm > 0
@@ -407,7 +466,7 @@ class HeartRate(
         val r = Runnable {
             synchronized(bleLock) {
                 retryRunnable = null
-                if (wanted.isBlank() || gatt != null || !bt.isEnabled) return@Runnable
+                if (wanted.isBlank() || gatt != null || scanning || !bt.isEnabled) return@Runnable
                 if (fallbackAutoConnect) {
                     openLocked(safeRemoteDevice(bt, wanted), autoConnect = true)
                 } else {

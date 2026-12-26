@@ -13,6 +13,7 @@ import dev.stride.next.data.JsonCodec.int
 import dev.stride.next.data.JsonCodec.str
 import dev.stride.next.data.ProfileRepository
 import dev.stride.next.data.WorkoutPrefs
+import dev.stride.next.engine.EngineSession
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -269,5 +270,73 @@ class SessionCoordinatorTest {
         hr.currentBpm = 132
         coord.selectProfile(alice.id)
         assertEquals(0, box.lastExternalBpm)
+    }
+
+    @Test
+    fun selectProfileBlockedFromHomeDuringActiveWorkoutAndEndCancelsCountdown() {
+        val repo = ProfileRepository(InMemoryConfigStore())
+        val box = FakeTreadmillBox()
+        val hr = FakeHeartRateController()
+        val coord = SessionCoordinator(box, repo, hr)
+
+        val alice = repo.addProfile("Alice")!!
+        box.state = box.state.copy(session = EngineSession.ACTIVE, awaitingStart = true)
+        assertNull(coord.activeProfileId())
+        assertNull(coord.selectProfile(alice.id))
+
+        // endActiveWorkout during pre-start/resume countdown cancels via pauseBelt instead of entering cooldown
+        coord.endActiveWorkout()
+        assertEquals(1, box.pauseCalls)
+        assertEquals(0, box.endWorkoutCalls)
+    }
+
+    @Test
+    fun saveGlobalPatchProtectsActiveGuestWorkout() {
+        val repo = ProfileRepository(InMemoryConfigStore())
+        val box = FakeTreadmillBox()
+        val hr = FakeHeartRateController()
+        val coord = SessionCoordinator(box, repo, hr)
+
+        assertNotNull(coord.selectProfile(AppConfigDefaults.GUEST_ID))
+        coord.startWorkout()
+        val updated = coord.saveGlobalPatch(mapOf("allowGuest" to false, "language" to "en"))
+        assertTrue(updated.allowGuest)
+        assertEquals("en", updated.language)
+        assertEquals(AppConfigDefaults.GUEST_ID, coord.activeProfileId())
+    }
+
+    @Test
+    fun onEngineStateAutoRecordsAndClientRecordEnrichesIdempotently() {
+        val repo = ProfileRepository(InMemoryConfigStore())
+        val box = FakeTreadmillBox()
+        val hr = FakeHeartRateController()
+        val coord = SessionCoordinator(box, repo, hr)
+
+        val alice = repo.addProfile("Alice")!!
+        coord.selectProfile(alice.id)
+
+        coord.onEngineState(box.state.copy(session = EngineSession.ACTIVE, elapsedSec = 600.0, distanceM = 1_500.0))
+        coord.onEngineState(box.state.copy(session = EngineSession.SUMMARY, elapsedSec = 600.0, distanceM = 1_500.0))
+        val afterAuto = repo.profileById(alice.id)!!
+        assertEquals(1, afterAuto.history.size)
+        assertEquals(600, afterAuto.history[0].durationSec)
+        assertEquals("", afterAuto.history[0].hrMethod)
+
+        val enriched = coord.recordSession(
+            605,
+            1_520.0,
+            "free",
+            """{"method":"PERCENT_MAX","boundsBpm":[115,135,155,175],"zoneSecs":[60,240,305,0,0]}""",
+        )
+        assertTrue(enriched.ok)
+        assertEquals(1, enriched.profile!!.history.size)
+        assertEquals(605, enriched.profile!!.history[0].durationSec)
+        assertEquals("PERCENT_MAX", enriched.profile!!.history[0].hrMethod)
+        assertEquals(listOf(60, 240, 305, 0, 0), enriched.profile!!.history[0].hrZoneSecs)
+
+        val duplicate = coord.recordSession(605, 1_520.0, "free", "")
+        assertFalse(duplicate.ok)
+        assertEquals("already_recorded", duplicate.error)
+        assertEquals(1, repo.profileById(alice.id)!!.history.size)
     }
 }
