@@ -9,7 +9,7 @@
   if (global.Stride) return;
 
   var GUEST_ID = '__guest__';
-  var STORAGE_KEY = 'stride_next_v2_mock';
+  var STORAGE_KEY = 'stride_next_v2_mock_v2';
   var PALETTE = (global.STRIDE_ICONS && global.STRIDE_ICONS.PALETTE) ||
     ['#39e0ff', '#5dff9b', '#ff9d3c', '#b388ff', '#ff5c7a', '#ffd54f', '#4dd0e1', '#81c784'];
 
@@ -127,10 +127,11 @@
         language: 'en',
         unitSystem: 'imperial',
         speedMode: 'speed',
-        hudId: 'pacer',
+        hudId: 'studio',
         isGuest: false,
         hr: { source: 'auto', address: 'DD:44:33:22:11:04', name: 'Garmin Forerunner' },
-        workout: { warmupMin: 1, warmupKph: 3.2, cooldownMin: 1 }
+        workout: { warmupMin: 1, warmupKph: 3.2, cooldownMin: 1 },
+        ext: { hudPrefs: { studio: { uniMode: 1 } } }
       }
     ]
   };

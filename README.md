@@ -9,15 +9,15 @@
 ![HUDs: Studio · Track · Pacer](https://img.shields.io/badge/HUDs-Studio_%C2%B7_Track_%C2%B7_Pacer-39e0ff)
 ![Languages: EN / FR](https://img.shields.io/badge/i18n-EN_%2F_FR-6c5ce7)
 
+> **▶ [Try the live browser simulator](https://kopica.github.io/stride-next/)** (no treadmill needed) · ⚠️ **Read [SAFETY.md](SAFETY.md) before installing on a physical treadmill.**
+
 ![STRIDE Next — Studio HUD Panoramic View (HR Zone Curve + Speed & Incline)](docs/screenshots/studio-panoramic.png)
 
 An open-source, subscription-free Android treadmill console for USB-HID FitPro consoles (ProForm, NordicTrack, Freemotion) — developed and tested on a **ProForm MP10-ARGON** (Android 7.0 console `J1002`, FitPro `sw 83`, USB HID `0x213C:0x0002`, `1920×1080`).
 
 Built on the foundation of **[STRIDE](https://github.com/keranm/strideApp)** by The Idea Works (Apache-2.0), **STRIDE Next** is an architectural derivative that replaces the stock iFit experience with a fast, distraction-free, bilingual (FR/EN) workout interface while strictly isolating all motor-control and emergency-stop logic inside dedicated, heavily tested modules (`:engine` + `:core-android`).
 
-> **FR — En bref** : Développé à partir de **[STRIDE](https://github.com/keranm/strideApp)** (The Idea Works), STRIDE Next remplace l'interface iFit sur consoles Android 7.0 FitPro (testé sur **ProForm MP10-ARGON / `J1002`**) par une console rapide, libre et bilingue (FR/EN) avec 3 affichages (`Studio`, `Track`, `Pacer`), zones cardiaques configurables, multi-profils et logique moteur/sécurité isolée et testée (`:engine` + `:core-android`).
-
-> **▶ [Try the live browser simulator](https://kopica.github.io/stride-next/)** (no treadmill needed) · ⚠️ **Read [SAFETY.md](SAFETY.md) before installing on a physical treadmill.**
+> **FR — En bref** : Développé à partir de **[STRIDE](https://github.com/keranm/strideApp)** (merci à **Keran** / The Idea Works pour son beau travail), STRIDE Next remplace l'interface iFit sur consoles Android 7.0 FitPro (testé sur **ProForm MP10-ARGON / `J1002`**) par une console rapide, libre et bilingue (FR/EN) avec 3 affichages (`Studio`, `Track`, `Pacer`), zones cardiaques configurables, multi-profils et logique moteur/sécurité isolée et testée (`:engine` + `:core-android`).
 
 ---
 
@@ -187,7 +187,7 @@ See [ROADMAP.md](ROADMAP.md) (English & Français) for planned features—includ
 
 ## Credits & License
 
-- **Original project & foundation:** Derived from **[STRIDE](https://github.com/keranm/strideApp)** by **The Idea Works** (`Copyright 2026 The Idea Works — https://theidea.works`), licensed under the **Apache License, Version 2.0**. Huge thanks to them for creating the original FitPro USB-HID treadmill console foundation!
+- **Original project & foundation:** Derived from **[STRIDE](https://github.com/keranm/strideApp)** by **The Idea Works** (`Copyright 2026 The Idea Works — https://theidea.works`), licensed under the **Apache License, Version 2.0**. A huge thank you to **Keran** (`@keranm`) for the great work creating the original FitPro USB-HID treadmill console foundation! *(Merci à Keran pour la belle job sur STRIDE!)*
   - *From STRIDE:* Observed FitPro wire-protocol fundamentals and the original console app concept.
   - *Added/re-architected in STRIDE Next:* Isolated `:engine` + `:core-android` safety core (`SafetyFrameFirewall`, `FlightRecorder`, `KeyObject(7)` physical STOP handling, Read-Then-Write ramps), JVM simulator/fuzzer tests, guided physical lab bench, multi-HUD plugin system (`Studio` / `Track` / `Pacer`), multi-profile hub, HR zones engine, and bilingual FR/EN UI.
 - **Built with:** **[Google Antigravity](https://antigravity.google)** (AI coding assistant).
