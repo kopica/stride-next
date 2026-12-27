@@ -9,7 +9,7 @@
   if (global.Stride) return;
 
   var GUEST_ID = '__guest__';
-  var STORAGE_KEY = 'stride_next_v2_mock_v2';
+  var STORAGE_KEY = 'stride_next_v2_mock_v3';
   var PALETTE = (global.STRIDE_ICONS && global.STRIDE_ICONS.PALETTE) ||
     ['#39e0ff', '#5dff9b', '#ff9d3c', '#b388ff', '#ff5c7a', '#ffd54f', '#4dd0e1', '#81c784'];
 
@@ -114,7 +114,7 @@
         isGuest: false,
         hr: { source: 'auto', address: 'AA:11:22:33:44:01', name: 'Polar H10' },
         workout: { warmupMin: 2, warmupKph: 3.0, cooldownMin: 2 },
-        ext: { hudPrefs: { studio: { uniMode: 1 } } },
+        extensions: { hudPrefs: { studio: { uniMode: 1 } } },
         history: [
           { timestampMs: Date.now() - 86400000, durationSec: 1680, distanceM: 5200, mode: 'free' },
           { timestampMs: Date.now() - 259200000, durationSec: 1320, distanceM: 3800, mode: 'free' }
@@ -131,7 +131,7 @@
         isGuest: false,
         hr: { source: 'auto', address: 'DD:44:33:22:11:04', name: 'Garmin Forerunner' },
         workout: { warmupMin: 1, warmupKph: 3.2, cooldownMin: 1 },
-        ext: { hudPrefs: { studio: { uniMode: 1 } } }
+        extensions: { hudPrefs: { studio: { uniMode: 1 } } }
       }
     ]
   };
@@ -163,7 +163,7 @@
       isGuest: true,
       hr: { source: 'auto', address: 'DD:44:33:22:11:04', name: 'Garmin Forerunner' },
       workout: { warmupMin: 2, warmupKph: 3.0, cooldownMin: 2 },
-      ext: { hudPrefs: { studio: { uniMode: 1 } } }
+      extensions: { hudPrefs: { studio: { uniMode: 1 } } }
     };
   }
 
