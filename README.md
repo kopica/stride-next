@@ -55,6 +55,16 @@ Open [`app/src/main/assets/app/index.html`](app/src/main/assets/app/index.html) 
 
 ---
 
+## Installation (On a Treadmill)
+
+See **[docs/INSTALL.md](docs/INSTALL.md)** (English & Français) for the full step-by-step guide. *(No factory reset is usually required to try it, and iFit must be stopped before launching STRIDE Next.)*
+
+- **Simplest (no computer / no ADB):** Enter Privileged Mode, force-stop `com.ifit.eru` & `com.ifit.standalone`, then download `stride-next-*.apk` from **[releases/latest](https://github.com/kopica/stride-next/releases/latest)** in the console browser and install.
+- **Recommended permanent setup (guided ADB script):** `./tools/install.sh` (disables `com.ifit.eru` so it won't restart after a reboot, installs the APK, and launches **STRIDE Next**).
+- **Developer build:** `./gradlew :app:assembleDebug && adb install -r app/build/outputs/apk/debug/app-debug.apk`.
+
+---
+
 ## Hardware Compatibility & Validation
 
 ### Hardware-in-the-Loop Validation
