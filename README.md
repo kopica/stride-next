@@ -1,19 +1,28 @@
 # STRIDE Next
 
-An open-source, subscription-free Android treadmill console for USB-HID FitPro consoles (ProForm, NordicTrack, Freemotion — tested on Android 7.0 MediaTek hardware).
+[![CI — Safety Tests & Build](https://github.com/kopica/stride-next/actions/workflows/ci.yml/badge.svg)](https://github.com/kopica/stride-next/actions/workflows/ci.yml)
+[![Latest Release](https://img.shields.io/github/v/release/kopica/stride-next?include_prereleases&label=APK)](https://github.com/kopica/stride-next/releases/latest)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Live Simulator](https://img.shields.io/badge/Live_Demo-Try_in_Browser-00b894)](https://kopica.github.io/stride-next/)
 
-STRIDE Next replaces the stock iFit experience with a fast, distraction-free workout interface while keeping all motor-control and emergency-stop logic strictly isolated inside dedicated, heavily tested modules (`:engine` + `:core-android`).
+![STRIDE Next — Studio HUD Panoramic View (HR Zone Curve + Speed & Incline)](docs/screenshots/studio-panoramic.png)
 
-> **FR — En bref** : STRIDE Next remplace l'interface iFit sur consoles Android 7.0 FitPro (ProForm / NordicTrack / Freemotion) par une console rapide, libre et bilingue (FR/EN) avec 3 affichages (`Studio`, `Track`, `Pacer`), zones cardiaques configurables, multi-profils et logique moteur/sécurité isolée et testée (`:engine` + `:core-android`).
+An open-source, subscription-free Android treadmill console for USB-HID FitPro consoles (ProForm, NordicTrack, Freemotion) — developed and tested on a **ProForm MP10-ARGON** (Android 7.0 console `J1002`, FitPro `sw 83`, USB HID `0x213C:0x0002`, `1920×1080`).
 
-> ⚠️ **Read [SAFETY.md](SAFETY.md) before installing or running this software on a physical treadmill.**
+Built on the foundation of **[STRIDE](https://github.com/keranm/strideApp)** by The Idea Works (Apache-2.0), **STRIDE Next** is an architectural derivative that replaces the stock iFit experience with a fast, distraction-free, bilingual (FR/EN) workout interface while strictly isolating all motor-control and emergency-stop logic inside dedicated, heavily tested modules (`:engine` + `:core-android`).
+
+> **FR — En bref** : Développé à partir de **[STRIDE](https://github.com/keranm/strideApp)** (The Idea Works), STRIDE Next remplace l'interface iFit sur consoles Android 7.0 FitPro (testé sur **ProForm MP10-ARGON / `J1002`**) par une console rapide, libre et bilingue (FR/EN) avec 3 affichages (`Studio`, `Track`, `Pacer`), zones cardiaques configurables, multi-profils et logique moteur/sécurité isolée et testée (`:engine` + `:core-android`).
+
+> **▶ [Try the live browser simulator](https://kopica.github.io/stride-next/)** (no treadmill needed) · ⚠️ **Read [SAFETY.md](SAFETY.md) before installing on a physical treadmill.**
 
 ---
 
 ## Studio HUD Showcase
 
-![STRIDE Next — Studio HUD (HR Zone Curve & Speed/Incline Profile)](docs/screenshots/studio-curves.png)
-*Studio HUD — Swipeable dark dual-card layout showing the live HR Zone curve with continuous zone-stint timer and segmented zone distribution bar (left), overlaid Speed & Incline profile (right), 5-metric top telemetry pill, and touch-friendly side graduated rulers.*
+*Above: Studio HUD **Panoramic View** (`⤢`) — Full-width vertically stacked HR Zone curve (top) with segmented zone distribution bar and live zone-stint timer, paired with Speed & Incline curves (bottom) on a shared time axis, 5-metric top telemetry pill, and touch-friendly graduated elevator side rulers.*
+
+![STRIDE Next — Studio HUD (Dual-Card HR Curve & Speed/Incline Profile)](docs/screenshots/studio-curves.png)
+*Studio HUD (Dual-Card View) — Swipeable dark dual-card layout showing the live HR Zone curve with continuous zone-stint timer and segmented zone distribution bar (left), overlaid Speed & Incline profile (right), 5-metric top telemetry pill, and touch-friendly side graduated rulers.*
 
 ![STRIDE Next — Studio HUD (HR Zones & Session Stats)](docs/screenshots/studio-zones-stats.png)
 *Studio HUD — Active HR Zone pills with long-press target zone lock (left) paired with estimated Power (Watts), Avg/Max session statistics, and cumulative time-in-zones breakdown (right).*
@@ -21,7 +30,7 @@ STRIDE Next replaces the stock iFit experience with a fast, distraction-free wor
 ![STRIDE Next — Profile Hub & Weekly Workouts](docs/screenshots/profile-hub.png)
 *Personal Profile Hub — Per-user greeting, one-tap Start Workout, weekly activity rings and recent sessions summary, and live Bluetooth HR strap status.*
 
-> **New in Studio — Stacked Panoramic View & Customizable Top Bar** (`⤢ / ⤡` toggle): Full-width vertically stacked HR Zone curve (top) paired with Speed, Incline, and optional Power curves (bottom) on a shared time axis, boxless header readouts, cardio zone glow, sleek graduated elevator side rulers (short tap `±0.2 mph` / `±0.5 km/h` / `±0.5%`, long press direct jump), and a 5-slot tap-to-cycle top telemetry pill (27 metrics). *(Screenshot coming next while the console screen is awake.)*
+> **New in Studio — Stacked Panoramic View & Customizable Top Bar** (`⤢ / ⤡` toggle): Full-width vertically stacked HR Zone curve (top) paired with Speed, Incline, and optional Power curves (bottom) on a shared time axis, boxless header readouts, cardio zone glow, sleek graduated elevator side rulers (short tap `±0.2 mph` / `±0.5 km/h` / `±0.5%`, long press direct jump), and a 5-slot tap-to-cycle top telemetry pill (27 metrics).
 
 ---
 
@@ -51,7 +60,10 @@ STRIDE Next replaces the stock iFit experience with a fast, distraction-free wor
 
 ## Try It in 10 Seconds (No Treadmill Needed)
 
-Open [`app/src/main/assets/app/index.html`](app/src/main/assets/app/index.html) directly in a desktop browser. The built-in 5 Hz simulator (`bridge-sim.js`) lets you explore **Studio**, **Track**, **Pacer**, profiles, and HR zone configurations without hardware.
+- **Online (recommended):** Open the **[Live Browser Simulator](https://kopica.github.io/stride-next/)** *(GitHub Pages — Settings → Pages → Source: GitHub Actions)*.
+- **Locally:** Open `app/src/main/assets/app/index.html` directly in a desktop browser.
+
+The built-in 5 Hz simulator (`bridge-sim.js`) lets you explore **Studio**, **Track**, **Pacer**, profiles, and HR zone configurations without hardware.
 
 ---
 
@@ -171,7 +183,9 @@ See [ROADMAP.md](ROADMAP.md) (English & Français) for planned features—includ
 
 ## Credits & License
 
-- Built with **[Google Antigravity](https://antigravity.google)** (AI coding assistant).
-- Derived from **[STRIDE](https://github.com/keranm/strideApp)** by The Idea Works (`Copyright 2026 The Idea Works — https://theidea.works`), licensed under the **Apache License, Version 2.0**.
+- **Original project & foundation:** Derived from **[STRIDE](https://github.com/keranm/strideApp)** by **The Idea Works** (`Copyright 2026 The Idea Works — https://theidea.works`), licensed under the **Apache License, Version 2.0**. Huge thanks to them for creating the original FitPro USB-HID treadmill console foundation!
+  - *From STRIDE:* Observed FitPro wire-protocol fundamentals and the original console app concept.
+  - *Added/re-architected in STRIDE Next:* Isolated `:engine` + `:core-android` safety core (`SafetyFrameFirewall`, `FlightRecorder`, `KeyObject(7)` physical STOP handling, Read-Then-Write ramps), JVM simulator/fuzzer tests, guided physical lab bench, multi-HUD plugin system (`Studio` / `Track` / `Pacer`), multi-profile hub, HR zones engine, and bilingual FR/EN UI.
+- **Built with:** **[Google Antigravity](https://antigravity.google)** (AI coding assistant).
 - See [LICENSE](LICENSE) and [NOTICE](NOTICE) for full license terms, attribution, and clean-room disclaimers.
 - See [SAFETY.md](SAFETY.md) for physical safety guidance.
