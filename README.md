@@ -3,7 +3,11 @@
 [![CI — Safety Tests & Build](https://github.com/kopica/stride-next/actions/workflows/ci.yml/badge.svg)](https://github.com/kopica/stride-next/actions/workflows/ci.yml)
 [![Latest Release](https://img.shields.io/github/v/release/kopica/stride-next?include_prereleases&label=APK)](https://github.com/kopica/stride-next/releases/latest)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Live Simulator](https://img.shields.io/badge/Live_Demo-Try_in_Browser-00b894)](https://kopica.github.io/stride-next/)
+[![Live Simulator](https://img.shields.io/badge/Live_Demo-Try_in_Browser-00b894)](https://kopica.github.io/stride-next/)  
+![Android 7.0+ | FitPro USB-HID](https://img.shields.io/badge/Android_7.0+-FitPro_USB--HID-3ddc84)
+![Tested: ProForm MP10-ARGON](https://img.shields.io/badge/Tested-ProForm_MP10--ARGON_(J1002)-ff6b35)
+![HUDs: Studio · Track · Pacer](https://img.shields.io/badge/HUDs-Studio_%C2%B7_Track_%C2%B7_Pacer-39e0ff)
+![Languages: EN / FR](https://img.shields.io/badge/i18n-EN_%2F_FR-6c5ce7)
 
 ![STRIDE Next — Studio HUD Panoramic View (HR Zone Curve + Speed & Incline)](docs/screenshots/studio-panoramic.png)
 

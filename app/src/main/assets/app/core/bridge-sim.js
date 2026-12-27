@@ -110,10 +110,11 @@
         language: 'fr',
         unitSystem: 'metric',
         speedMode: 'speed',
-        hudId: 'track',
+        hudId: 'studio',
         isGuest: false,
         hr: { source: 'auto', address: 'AA:11:22:33:44:01', name: 'Polar H10' },
         workout: { warmupMin: 2, warmupKph: 3.0, cooldownMin: 2 },
+        ext: { hudPrefs: { studio: { uniMode: 1 } } },
         history: [
           { timestampMs: Date.now() - 86400000, durationSec: 1680, distanceM: 5200, mode: 'free' },
           { timestampMs: Date.now() - 259200000, durationSec: 1320, distanceM: 3800, mode: 'free' }
@@ -128,7 +129,7 @@
         speedMode: 'speed',
         hudId: 'pacer',
         isGuest: false,
-        hr: { source: 'auto', address: '', name: '' },
+        hr: { source: 'auto', address: 'DD:44:33:22:11:04', name: 'Garmin Forerunner' },
         workout: { warmupMin: 1, warmupKph: 3.2, cooldownMin: 1 }
       }
     ]
@@ -157,10 +158,11 @@
       language: doc.global.language || 'fr',
       unitSystem: 'metric',
       speedMode: 'speed',
-      hudId: 'track',
+      hudId: 'studio',
       isGuest: true,
-      hr: { source: 'auto', address: '', name: '' },
-      workout: { warmupMin: 2, warmupKph: 3.0, cooldownMin: 2 }
+      hr: { source: 'auto', address: 'DD:44:33:22:11:04', name: 'Garmin Forerunner' },
+      workout: { warmupMin: 2, warmupKph: 3.0, cooldownMin: 2 },
+      ext: { hudPrefs: { studio: { uniMode: 1 } } }
     };
   }
 
@@ -171,6 +173,7 @@
   var usbState = 'CONNECTED';
   var fakeStraps = [
     { address: 'AA:11:22:33:44:01', name: 'Polar H10', rssi: -48 },
+    { address: 'DD:44:33:22:11:04', name: 'Garmin Forerunner', rssi: -54 },
     { address: 'BB:55:66:77:88:02', name: 'Garmin HRM-Pro', rssi: -61 },
     { address: 'CC:99:AA:BB:CC:03', name: 'Wahoo TICKR', rssi: -70 }
   ];
